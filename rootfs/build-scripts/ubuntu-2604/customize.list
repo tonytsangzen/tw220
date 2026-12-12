@@ -1,0 +1,106 @@
+# TW220 定制清单（在官方安装清单执行完之后跑）
+#
+# 官方清单 = 10-install-desktop.sh(BASE/DESKTOP/EXTRA) → 25-gnome-session → 30 → 60/61 内联的包集合；
+# 本文件是**增量层**，不改官方脚本，只声明"官方装完之后再做什么"。
+# 执行器：70-customize.sh（chroot 模式在 30 之后 40 之前跑；盘上模式在 61 之后跑）
+#
+# 语法：<动作> <参数...>    行内 '#' 之后是注释，空行忽略。
+#   purge   <模式...>              apt purge（支持 * 通配，先 dpkg-query 展开再删）
+#   install <包...>                apt install --no-install-recommends
+#   deburl  <url>                  下载 .deb 到缓存，再在 rootfs 里 apt 装（依赖仍由 apt 解）
+#   aptkey  <name> <url>           key 落到 /etc/apt/keyrings/<name>.gpg（自动 dearmor）
+#   repo    <name> <一行源>        写 /etc/apt/sources.list.d/<name>.list
+#   file    <仓库内路径> <目标路径> <权限>   把仓库里的文件铺进 rootfs（路径相对仓库根）
+#   enable  <unit...>              systemctl enable
+#   disable <unit...>              systemctl disable
+#   session <名字|->               写 AccountsService 的 XSession（'-' = 删掉，交给 gdm 默认会话）
+#   writeenv <KEY=VALUE...>        整体重写 /etc/environment（先清空再写这几行）
+#   rm      <绝对路径...>          删 rootfs 里的文件/目录（拒绝相对路径与 ..）
+#   font    <sans|serif|mono> <家族> | <家族> | ...   写 fontconfig 别名（第一个为首选）
+#                        ⚠ 家族名带空格，所以用 '|' 分隔，不要写成空格列表
+#   autoremove                     清理 purge 后变成孤儿的自动安装包
+#   note    <文字>                 只打印一行（给后来的人看为什么这么定）
+
+# ───────────── 1. 卸载 Office（61 已不再装，这条负责清旧盘上的存量） ─────────────
+purge libreoffice-* libreoffice ure uno-libs3
+note 官方清单不再引入 LibreOffice；TW220 上屏幕小、软渲染重，按需改用在线文档
+
+# ───────────── 2. 安装 Chrome（arm64 官方 deb，直下；仓库目前只对 amd64 保证） ─────────────
+deburl https://dl.google.com/linux/direct/google-chrome-stable_current_arm64.deb
+note 若改走 apt 源：aptkey chrome https://dl.google.com/linux/linux_signing_key.pub +
+note repo chrome "deb [arch=amd64 signed-by=/etc/apt/keyrings/chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main"
+note 真机实测 GPU 可用（ANGLE/FD690 + renderD128），不要加 --disable-gpu；只有 VA-API 硬件解码缺失，视频走软解（README §11.1）
+
+# ───────────── 3. 本项目的电源键自定义脚本（短按=s2idle，长按=关机对话框） ─────────────
+file deploy/powerkey/tw220-powerkey.py /usr/local/bin/tw220-powerkey.py 0755
+file deploy/powerkey/tw220-powerkey.service /etc/systemd/system/tw220-powerkey.service 0644
+file deploy/powerkey/tw220-powerkey-logind.conf /etc/systemd/logind.conf.d/tw220-powerkey.conf 0644
+enable tw220-powerkey.service
+note 守护进程靠 systemd-inhibit 持 handle-power-key block，logind 自动让位；GNOME 侧 power-button-action 已在 25-gnome-session.sh 的 dconf 默认项里设为 'nothing'
+
+# ───────────── 4. 替换默认字体（Ubuntu 字体 → Noto / 中文 Noto Sans CJK SC） ─────────────
+# fonts-noto-cjk / fonts-noto-core 已由官方 10-install-desktop.sh 装好；这里只补西文等宽
+install fonts-noto-mono
+font sans | Noto Sans | Noto Sans CJK SC | DejaVu Sans
+font serif | Noto Serif CJK SC | Noto Serif | DejaVu Serif
+font mono | Noto Sans Mono | DejaVu Sans Mono
+note 生成 /etc/fonts/conf.d/45-tw220-fonts.conf：generic 家族走 prefer，硬写 "Ubuntu"/"Ubuntu Mono" 的匹配被改写到首选家族
+note 想用 Inter 当西文首选：把上面 install 改成 "install fonts-inter"、sans 行首家族换成 Inter（源里没有该包时这条会失败，先 apt-cache policy fonts-inter 确认）
+
+# ───────────── 5. 只保留 GNOME：清 KDE / XFCE / lightdm / Xorg DDX 驱动 ─────────────
+# 政策（2026-11-16）：发行版只用 GNOME（gdm3 + Wayland；真机验证是硬件 GPU 渲染，见 README §11.1）。
+# KDE/XFCE 的「Xorg fbdev + llvmpipe」是过渡方案，依赖与残留都在这里成组清除。
+purge kde-* plasma-* kwin-* libkf6* libkf5* qml-module-org-kde* sddm* lightdm* \
+      xfce4* thunar tumbler xfwm4 xfdesktop4 greybird-gtk-theme elementary-xfce-icon-theme \
+      xserver-xorg xserver-xorg-input-* xserver-xorg-video-* xserver-xorg-legacy inputattach
+enable gdm3
+session -
+writeenv GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus
+rm /etc/xdg/xfce4
+rm /etc/lightdm
+rm /etc/X11/xorg.conf.d/20-fbdev.conf
+rm /etc/X11/xorg.conf.d/20-fbdev.conf.disabled
+rm /etc/X11/xorg.conf.d/20-modesetting.conf
+rm /etc/X11/Xwrapper.config
+rm /home/tw220/.xinputrc
+rm /home/tw220/.Xresources
+rm /home/tw220/.config/kwinrc
+rm /home/tw220/.config/kdeglobals
+rm /home/tw220/.config/ksplashrc
+rm /home/tw220/.config/kcmfonts
+note KDE 那套 QT_SCALE_FACTOR/QT_QUICK_BACKEND/KWIN_X11_NO_SYNC_TO_VBLANK 已随 writeenv 一起清掉
+note 保留 xserver-xorg-core / Xwayland 给 X 应用用；只在 Wayland 里跑，不需要输入/视频 DDX
+
+# ───────────── 6. 清理 ─────────────
+autoremove
+
+# ───────────── 7. DNS：删掉悬空软链，交给 NetworkManager 自己写 /etc/resolv.conf ─────────────
+# 官方 rootfs 把 /etc/resolv.conf 软链到 ../run/systemd/resolve/stub-resolv.conf，但 rootfs 里
+# 并没有 systemd-resolved（is-enabled 报 not-found）→ 软链悬空，getent / apt 全废（README §11.2）。
+# 删掉软链后 NM（rc-manager=auto、dns=default）会在连接建立时整份重写该文件，用 DHCP 下发的 DNS。
+# 真机 2026-11-16 验证：NM 写出 DHCP 下发的 DNS 后，getent hosts 立即恢复。
+rm /etc/resolv.conf
+file rootfs/build-scripts/ubuntu-2604/files/resolv.conf /etc/resolv.conf 0644
+note 上面两行是"删链 + 放一份兜底解析器"；NM 连上之后会整份重写这个文件，兜底只在首启/断网时有意义
+note 刻意不装 systemd-resolved：少一个 daemon；要本地缓存 / DoT 再回来加它，同时这条 rm 要去掉
+note 本清单放在最后是有原因的——前面 apt 步骤依赖构建期写进去的 nameserver
+
+# ───────────── 8. 休眠省电：NVMe APST 深睡（让系统盘进 ps4 0.25W） ─────────────
+# 背景（deploy/README §17 + 2026-11-16 复测）：WDC SN520 的 ps4 总延迟 49ms、功率 0.25W，
+# 内核默认 apst_primary_latency_tol_us=15000 让它只能当次态（要 2000ms 连续空闲）。
+# 复测结论：默认配置在真实空闲下同样能进 ps4（连 0.2s 的 I/O 间隙也能进），原文「死卡
+# ps3=2.5W」未复现；脚本的真实作用是**把进 ps4 的门槛从 2s 降到 100ms**，代价唤醒 +44ms。
+# 用户确认保留启用（接受这点延迟换更快的深态切换）。
+# 脚本对不支持该参数的盘自会 exit 0，写不进去就当没装。
+file deploy/nvme-apst/tw220-nvme-apst.sh /usr/local/sbin/tw220-nvme-apst.sh 0755
+file deploy/nvme-apst/tw220-nvme-apst.service /etc/systemd/system/tw220-nvme-apst.service 0644
+enable tw220-nvme-apst.service
+note oneshot + RemainAfterExit，开机下发一次；注意改门槛后必须重写 default_ps_max_latency_us 才会重跑 APST
+note 回滚：把 55000 改回 15000 并重触发，或 systemctl disable --now tw220-nvme-apst.service
+
+# ───────────── 扩充示例（默认注释，按需放开） ─────────────
+# install mpv ffmpeg          # 本地视频播放
+# install code                # 需先加微软源：aptkey vscode https://packages.microsoft.com/keys/microsoft.asc
+# repo vscode "deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/vscode.gpg] https://packages.microsoft.com/repos/code stable main"
+# install gnome-tweaks        # 桌面微调
+# file deploy/assets/xxx.png /usr/share/backgrounds/tw220.png 0644

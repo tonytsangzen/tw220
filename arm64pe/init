@@ -1,0 +1,68 @@
+#!/bin/busybox sh
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root TERM=linux LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=1777 tmpfs /tmp
+mount -t tmpfs tmpfs /run
+mkdir -p /run/lock
+printf '\nARM64PE | firmware-described Linux rescue environment\n'
+PROFILE=$(python3 -c 'import json; p=json.load(open("/etc/arm64pe-board.json")); print(p["board"]+":"+p["display"])')
+printf 'Build profile: %s (not a hardware compatibility certification).\n' "$PROFILE"
+printf 'No disks are mounted or selected automatically. Type arm64pe --help for commands.\n'
+CMDLINE=" $(cat /proc/cmdline) "
+case "$CMDLINE" in
+    *' arm64pe.diag=1 '*)
+        mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+        /usr/bin/arm64pe diag --daemon </dev/null >/dev/null 2>&1 &
+        ;;
+esac
+if [ -d "/lib/modules/$(uname -r)" ]; then
+    busybox mdev -df &
+    busybox mdev -s
+    case "$PROFILE" in
+        gaokun3:msm) modprobe panel_himax_hx83121a ;;
+        tw220:msm) modprobe panel_sharp_n1_rm69380 ;;
+    esac
+    find /sys/devices -name modalias -type f -exec cat '{}' ';' 2>/dev/null |
+        sort -u | while IFS= read -r alias; do modprobe -q "$alias" 2>/dev/null; done
+    for module in vfat ext4 exfat ntfs3 loop usb_storage uas usbhid; do
+        modprobe -q "$module" 2>/dev/null
+    done
+    case "$PROFILE" in
+        *:msm) modprobe msm || printf 'Native display module failed; inspect dmesg.\n' ;;
+    esac
+fi
+found_fb=
+for fb in /sys/class/graphics/fb*; do
+    [ -d "$fb" ] || continue
+    found_fb=1
+    printf '%s: %s %s bpp=%s\n' "${fb##*/}" "$(cat "$fb/name" 2>/dev/null)" \
+        "$(cat "$fb/virtual_size" 2>/dev/null)" "$(cat "$fb/bits_per_pixel" 2>/dev/null)"
+done
+if [ -n "$found_fb" ]; then
+    [ -s /proc/fb ] && printf 'Framebuffer: %s\n' "$(cat /proc/fb)"
+else
+    printf 'No framebuffer registered; screen output needs native KMS or serial.\n'
+fi
+case "$CMDLINE" in
+    *' arm64pe.selftest=1 '*)
+        if [ -x /usr/lib/arm64pe/selftest ]; then
+            /usr/lib/arm64pe/selftest
+            result=$?
+            printf '\nARM64PE SELFTEST EXIT %s\n' "$result"
+        else
+            printf 'ARM64PE SELFTEST MISSING\n'
+        fi
+        poweroff -f
+        ;;
+esac
+# Silence kernel printk on the console so it doesn't overwrite the menu; dmesg retains everything.
+dmesg -n 1
+while :; do
+    setsid cttyhack /bin/sh -c '/usr/bin/arm64pe menu; exec /bin/sh -i'
+    printf '\nShell exited; returning to toolbox. Use poweroff -f to shut down.\n'
+done

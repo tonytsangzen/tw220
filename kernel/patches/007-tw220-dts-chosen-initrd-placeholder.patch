@@ -1,0 +1,24 @@
+tw220: dts chosen 增加 initrd 占位属性(离线恢复 initrd 补丁通道)
+
+恢复 EFI 程序(deploy/recovery-efi)运行时把 initrd 物理地址就地写进
+/chosen 的 linux,initrd-start/end(同尺寸 u64 覆写,不动 FDT 结构)。
+占位 0 等同缺省:early_init_dt_check_for_initrd 对 0 的处理与属性缺失
+一致,普通 GRUB 启动不受影响。
+
+配合 deploy/build-scripts/build-recovery-efi.sh 与 recovery-build.sh。
+---
+--- a/arch/arm64/boot/dts/qcom/sc8280xp-ntmer-tw220.dts
++++ b/arch/arm64/boot/dts/qcom/sc8280xp-ntmer-tw220.dts
+@@ -36,6 +36,12 @@
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;
+ 		ranges;
++		/* 恢复 EFI 程序（deploy/recovery-efi）运行时就地把 initrd 物理
++		 * 地址补丁进来（u64 同尺寸覆写，不动 FDT 结构）。占位 0 = 无
++		 * initrd：early_init_dt_check_for_initrd 对 0 的处理等同缺省，
++		 * 普通 GRUB 启动不受影响。 */
++		linux,initrd-start = /bits/ 64 <0x0>;
++		linux,initrd-end = /bits/ 64 <0x0>;
+ 	};
+ 
+ 	gpio-keys {

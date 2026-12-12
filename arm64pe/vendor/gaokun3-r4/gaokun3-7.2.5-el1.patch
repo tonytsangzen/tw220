@@ -1,0 +1,6648 @@
+diff --git a/Documentation/devicetree/bindings/spi/qcom,spi-geni-qcom.yaml b/Documentation/devicetree/bindings/spi/qcom,spi-geni-qcom.yaml
+index edf399681..80e394c1c 100644
+--- a/Documentation/devicetree/bindings/spi/qcom,spi-geni-qcom.yaml
++++ b/Documentation/devicetree/bindings/spi/qcom,spi-geni-qcom.yaml
+@@ -45,6 +45,11 @@ properties:
+       - const: tx
+       - const: rx
+ 
++  qcom,force-gsi-mode:
++    $ref: /schemas/types.yaml#/definitions/flag
++    description:
++      Use DMA (GSI) mode, even if FIFO mode is not disabled.
++
+   interconnects:
+     minItems: 2
+     maxItems: 3
+diff --git a/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3-camera.dtsi b/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3-camera.dtsi
+new file mode 100644
+index 000000000..69fa4db9b
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3-camera.dtsi
+@@ -0,0 +1,307 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Copyright (c) 2021, The Linux Foundation. All rights reserved.
++ */
++
++#include <dt-bindings/leds/common.h>
++
++/* remove due to gpio pins collision, skip 2nd instance won't break things */
++/delete-node/ &cci1_i2c1;
++/delete-node/ &cci1_i2c1_default;
++/delete-node/ &cci1_i2c1_sleep;
++
++/* override */
++/delete-node/ &vreg_l2b;
++
++/ {
++	aliases {
++		i2c1 = &cci1_i2c0;
++		i2c2 = &cci2_i2c1;
++	};
++
++	leds {
++		compatible = "gpio-leds";
++
++		pinctrl-0 = <&cam_indicator_en>, <&camera_flash_en>;
++		pinctrl-names = "default";
++
++		privacy_led: privacy-led {
++			function = LED_FUNCTION_INDICATOR;
++			color = <LED_COLOR_ID_WHITE>;
++			gpios = <&tlmm 34 GPIO_ACTIVE_HIGH>;
++			default-state = "off";
++			panic-indicator;
++		};
++
++		camera_flash: led {
++			function = LED_FUNCTION_FLASH;
++			color = <LED_COLOR_ID_WHITE>;
++			gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
++			linux,default-trigger = "none";
++			default-state = "off";
++		};
++	};
++
++	vreg_camf_1p2: regulator-camf-1p2 {
++		compatible = "regulator-fixed";
++
++		regulator-name = "vreg_camf_1p2";
++		regulator-min-microvolt = <1200000>;
++		regulator-max-microvolt = <1200000>;
++
++		gpio = <&tlmm 44 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++
++		pinctrl-0 = <&camf_1p2_reg_en>;
++		pinctrl-names = "default";
++	};
++
++	vreg_camr: regulator-camr {
++		compatible = "regulator-fixed";
++
++		regulator-name = "vreg_camr";
++
++		gpio = <&tlmm 92 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++
++		pinctrl-0 = <&camr_reg_en>;
++		pinctrl-names = "default";
++	};
++};
++
++&apps_rsc {
++	regulators-0 {
++		vreg_l2b: ldo2 {
++			regulator-name = "vreg_l2b";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <2800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		vreg_l7b: ldo7 {
++			regulator-name = "vreg_l7b";
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <2800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
++
++	regulators-1 {
++		vreg_l2c: ldo2 {
++			regulator-name = "vreg_l2c";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			/* may be used in audio codec driver (ACD) too */
++			// regulator-allow-set-load;
++			// regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++			// 			   RPMH_REGULATOR_MODE_HPM>;
++			regulator-always-on;
++		};
++
++		vreg_l11c: ldo11 {
++			regulator-name = "vreg_l11c";
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <2800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
++};
++
++&camss {
++	/*
++	 * CSIPHY0, CSIPHY1 1.2v = l4d, 0.88v = l6d
++	 * CSIPHY2, CSIPHY3 1.2v = l3b, 0.88v = l6b
++	 *
++	 * drivers/media/platform/qcom/camss/camss.c
++	 */
++
++	vdda-phy-supply = <&vreg_l6b>;
++	vdda-pll-supply = <&vreg_l3b>;
++
++	status = "okay";
++
++	ports {
++		port@0 {
++			csiphy0_ep: endpoint@0 {
++				reg = <0>;
++
++				clock-lanes = <7>;
++				data-lanes = <0 1 2 3>;
++				remote-endpoint = <&s5k3l6_ep>;
++			};
++		};
++
++		port@3 {
++			csiphy3_ep: endpoint@0 {
++				reg = <0>;
++
++				clock-lanes = <7>;
++				data-lanes = <0 1 2 3>;
++				remote-endpoint = <&hi846_ep>;
++			};
++		};
++	};
++};
++
++&cci1 {
++	status = "okay";
++};
++
++&cci1_i2c0 {
++	voice_coil_motor: vcm@c {
++		compatible = "dongwoon,dw9714";
++		reg = <0xc>;
++		vcc-supply = <&vreg_l7b>; /* FIXME: require l2c on first */
++	};
++
++	/*
++	 * https://source.puri.sm/Librem5/linux/-/blob/pureos/latest/drivers/media/i2c/s5k3l6xx.c
++	 *
++	 * poor image quality, no plan to extract downstream registers
++	 * configuration for it. I think nobody uses camera without tuning
++	 * to take photos. Front camera with conference is enough.
++	 *
++	 * This sensor has never been detected on 2023 model
++	 */
++	camera_rear: camera@10 {
++		compatible = "samsung,s5k3l6xx";
++		reg = <0x10>;
++
++		pinctrl-0 = <&camr_rgb_default>;
++		pinctrl-names = "default";
++
++		clocks = <&camcc CAMCC_MCLK4_CLK>;
++		clock-names = "mclk";
++		clock-frequency = <24000000>;
++
++		rstn-gpios = <&tlmm 7 GPIO_ACTIVE_LOW>;
++
++		vddio-supply = <&vreg_camr>;
++		vdda-supply = <&vreg_l2b>; // 2.8v
++		vddd-supply = <&vreg_l2c>; // 1.8v
++
++		leds = <&privacy_led>; // &camera_flash can't be enabled for now
++		led-names = "privacy";
++
++		lens-focus = <&voice_coil_motor>;
++
++		orientation = <1>;
++		rotation = <180>; /* FIXME */
++
++		port {
++			s5k3l6_ep: endpoint {
++				data-lanes = <1 2 3 4>;
++				remote-endpoint = <&csiphy0_ep>;
++			};
++		};
++	};
++
++	// eeprom@50/51 <= l2c
++};
++
++&cci2 {
++	status = "okay";
++};
++
++&cci2_i2c1 {
++	// ??? @10 appears when CAMCC_MCLK3_CLK@19.2MHz
++	// On 2023 model, S5K4H7@2d, image quality is better than hi846
++
++	camera_front: camera@20 {
++		compatible = "hynix,hi846";
++		reg = <0x20>;
++
++		pinctrl-0 = <&camf_rgb_default>;
++		pinctrl-names = "default";
++
++		clocks = <&camcc CAMCC_MCLK3_CLK>;
++
++		assigned-clocks = <&camcc CAMCC_MCLK3_CLK>;
++		assigned-clock-rates = <24000000>;
++
++		reset-gpios = <&tlmm 15 GPIO_ACTIVE_LOW>;
++		vddio-supply = <&vreg_l2c>;
++		vdda-supply = <&vreg_l11c>;
++		vddd-supply = <&vreg_camf_1p2>;
++
++		leds = <&privacy_led>;
++		led-names = "privacy";
++
++		orientation = <0>;	/* Front facing */
++		rotation = <0>;
++
++		port {
++			hi846_ep: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <180000000 360000000>;
++				remote-endpoint = <&csiphy3_ep>;
++			};
++		};
++	};
++
++	// eeprom@50
++	// actuator???@58, 2023 only
++};
++
++&tlmm {
++	cam_indicator_en: cam-indicator-en-state {
++		pins = "gpio34";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	camera_flash_en: camera-flash-en-state {
++		pins = "gpio93";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	camf_1p2_reg_en: camf-1p2-reg-en-state {
++		pins = "gpio44";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	camr_reg_en: camr-reg-en-state {
++		pins = "gpio92";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	camf_rgb_default: camf-rgb-default-state {
++		mclk-pins {
++			pins = "gpio17";
++			function = "cam_mclk";
++			drive-strength = <6>;
++			bias-disable;
++		};
++
++		sc-rgb-xshut-n-pins {
++			pins = "gpio15";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++
++	camr_rgb_default: camr-rgb-default-state {
++		mclk-pins {
++			pins = "gpio6";
++			function = "cam_mclk";
++			drive-strength = <6>;
++			bias-disable;
++		};
++
++		sc-rgb-xshut-n-pins {
++			pins = "gpio7";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++};
+diff --git a/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3.dts b/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3.dts
+index cd575e20d..95b68d9a5 100644
+--- a/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3.dts
++++ b/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3.dts
+@@ -11,6 +11,7 @@
+ 
+ /dts-v1/;
+ 
++#include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
+ #include <dt-bindings/iio/qcom,spmi-adc7-pm8350.h>
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/input/gpio-keys.h>
+@@ -29,23 +30,24 @@ / {
+ 	aliases {
+ 		i2c4 = &i2c4;
+ 		i2c15 = &i2c15;
+-		serial1 = &uart2;
++		serial0 = &uart2;
+ 	};
+ 
+-	chosen {
+-		#address-cells = <2>;
+-		#size-cells = <2>;
+-		ranges;
+-
+-		framebuffer0: framebuffer@c6200000 {
+-			compatible = "simple-framebuffer";
+-			reg = <0x0 0xc6200000 0x0 0x02400000>;
+-			width = <1600>;
+-			height = <2560>;
+-			stride = <(1600 * 4)>;
+-			format = "a8r8g8b8";
+-		};
+-	};
++	/* use it as a fallback */
++        chosen {
++                #address-cells = <2>;
++                #size-cells = <2>;
++                ranges;
++
++                framebuffer0: framebuffer@c6200000 {
++                        compatible = "simple-framebuffer";
++                        reg = <0x0 0xc6200000 0x0 (2560 * 1600 * 4)>;
++                        width = <1600>;
++                        height = <2560>;
++                        stride = <(1600 * 4)>;
++                        format = "a8r8g8b8";
++                };
++        };
+ 
+ 	wcd938x: audio-codec {
+ 		compatible = "qcom,wcd9380-codec";
+@@ -87,7 +89,8 @@ key-vol-up {
+ 			linux,can-disable;
+ 			wakeup-source;
+ 		};
+-
++/*
++		// FIXME: touchpad won't work after detaching
+ 		switch-mode {
+ 			label = "Tablet Mode Switch";
+ 			gpios = <&tlmm 26 GPIO_ACTIVE_HIGH>;
+@@ -96,6 +99,52 @@ switch-mode {
+ 			debounce-interval = <10>;
+ 			wakeup-source;
+ 		};
++*/	};
++
++	vreg_avdd_5p5: regulator-avdd-5p5 {
++		compatible = "regulator-fixed";
++
++		regulator-name = "vreg_avdd_5p5";
++		regulator-min-microvolt = <5500000>;
++		regulator-max-microvolt = <5500000>;
++
++		gpio = <&tlmm 52 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++
++		pinctrl-names = "default";
++		pinctrl-0 = <&avdd_reg_en>;
++
++		regulator-boot-on;
++	};
++
++	vreg_avee_5p5: regulator-avee-5p5 {
++		compatible = "regulator-fixed";
++
++		regulator-name = "vreg_avee_5p5";
++		regulator-min-microvolt = <5500000>;
++		regulator-max-microvolt = <5500000>;
++
++		gpio = <&tlmm 53 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++
++		pinctrl-names = "default";
++		pinctrl-0 = <&avee_reg_en>;
++
++		regulator-boot-on;
++	};
++
++	vreg_dsi_bl: regulator-dsi-bl {
++		compatible = "regulator-fixed";
++
++		regulator-name = "vreg_dsi_bl";
++
++		gpio = <&tlmm 0 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++
++		pinctrl-names = "default";
++		pinctrl-0 = <&bl_reg_en>;
++
++		regulator-boot-on;
+ 	};
+ 
+ 	vreg_misc_3p3: regulator-misc-3p3 {
+@@ -158,6 +207,11 @@ vreg_wlan: regulator-wlan {
+ 	};
+ 
+ 	reserved-memory {
++		gpu_mem: gpu-mem@8bf00000 {
++			reg = <0 0x8bf00000 0 0x2000>;
++			no-map;
++		};
++
+ 		linux,cma {
+ 			compatible = "shared-dma-pool";
+ 			size = <0x0 0x8000000>;
+@@ -356,8 +410,8 @@ vreg_l1b: ldo1 {
+ 
+ 		vreg_l2b: ldo2 {
+ 			regulator-name = "vreg_l2b";
+-			regulator-min-microvolt = <1904000>;
+-			regulator-max-microvolt = <1904000>;
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+@@ -367,9 +421,10 @@ vreg_l3b: ldo3 {
+ 			regulator-max-microvolt = <1200000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 			regulator-boot-on;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
++			// HACK: wrongly voting for LPM may block DP Alt
++			// regulator-allow-set-load;
++			// regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++			// 			   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l4b: ldo4 {
+@@ -377,16 +432,10 @@ vreg_l4b: ldo4 {
+ 			regulator-min-microvolt = <912000>;
+ 			regulator-max-microvolt = <912000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l5b: ldo5 {
+-			regulator-name = "vreg_l5b";
+-			regulator-min-microvolt = <1200000>;
+-			regulator-max-microvolt = <1200000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			// HACK: wrongly voting for LPM may block DP Alt
++			// regulator-allow-set-load;
++			// regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++			// 			   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l6b: ldo6 {
+@@ -399,21 +448,6 @@ vreg_l6b: ldo6 {
+ 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+-
+-		vreg_l7b: ldo7 {
+-			regulator-name = "vreg_l7b";
+-			regulator-min-microvolt = <1800000>;
+-			regulator-max-microvolt = <1800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-boot-on;
+-		};
+-
+-		vreg_l9b: ldo9 {
+-			regulator-name = "vreg_l9b";
+-			regulator-min-microvolt = <912000>;
+-			regulator-max-microvolt = <912000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+ 	};
+ 
+ 	regulators-1 {
+@@ -435,6 +469,8 @@ vreg_s1c: smps1 {
+ 			regulator-always-on;
+ 		};
+ 
++		/* s2c, s3c */
++
+ 		vreg_l1c: ldo1 {
+ 			regulator-name = "vreg_l1c";
+ 			regulator-min-microvolt = <1800000>;
+@@ -444,13 +480,7 @@ vreg_l1c: ldo1 {
+ 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+-
+-		vreg_l2c: ldo2 {
+-			regulator-name = "vreg_l2c";
+-			regulator-min-microvolt = <1800000>;
+-			regulator-max-microvolt = <1800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
++		/* l2c, l3c,... s13c */
+ 
+ 		vreg_l8c: ldo8 {
+ 			regulator-name = "vreg_l8c";
+@@ -498,6 +528,7 @@ regulators-2 {
+ 		vdd-l6-l9-l10-supply = <&vreg_s12b>;
+ 		vdd-l8-supply = <&vreg_s12b>;
+ 
++		/* s10d, s11d, s12d */
+ 		vreg_l2d: ldo2 {
+ 			regulator-name = "vreg_l2d";
+ 			regulator-min-microvolt = <3072000>;
+@@ -508,21 +539,15 @@ vreg_l2d: ldo2 {
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l3d: ldo3 {
+-			regulator-name = "vreg_l3d";
+-			regulator-min-microvolt = <1200000>;
+-			regulator-max-microvolt = <1200000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l4d: ldo4 {
+ 			regulator-name = "vreg_l4d";
+ 			regulator-min-microvolt = <1200000>;
+ 			regulator-max-microvolt = <1200000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
++			// HACK: wrongly voting for LPM may block DP Alt
++			// regulator-allow-set-load;
++			// regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++			// 			   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l6d: ldo6 {
+@@ -560,11 +585,12 @@ vreg_l9d: ldo9 {
+ 			regulator-min-microvolt = <912000>;
+ 			regulator-max-microvolt = <912000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
++			// HACK: wrongly voting for LPM may block DP Alt
++			// regulator-allow-set-load;
++			// regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++			// 			   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+-
++/*
+ 		vreg_l10d: ldo10 {
+ 			regulator-name = "vreg_l10d";
+ 			regulator-min-microvolt = <912000>;
+@@ -574,7 +600,11 @@ vreg_l10d: ldo10 {
+ 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
++*/
+ 	};
++	/* pmr735a
++	 * "PPP_RESOURCE_ID_SMPS3_E" / s3e
++	 */
+ };
+ 
+ &dispcc0 {
+@@ -595,34 +625,58 @@ &gpi_dma2 {
+ 
+ &gpu {
+ 	status = "okay";
+-};
+ 
+-&gpu_zap_shader {
+-	firmware-name = "qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn";
++	zap-shader {
++		memory-region = <&gpu_mem>;
++		firmware-name = "qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn";
++	};
+ };
+ 
++
+ &i2c4 {
+-	clock-frequency = <400000>;
++	clock-frequency = <1000000>;
+ 
+ 	pinctrl-0 = <&i2c4_default>;
+ 	pinctrl-names = "default";
+ 
+ 	status = "okay";
+ 
+-	touchscreen@4f {
+-		compatible = "hid-over-i2c";
+-		reg = <0x4f>;
++	/* himax ic @48 @49, enable this bus for userspace i2c IO */
++};
++
++&spi6 {
++	qcom,force-gsi-mode;
++
++	pinctrl-0 = <&spi6_default>;
++	pinctrl-names = "default";
++
++	status = "okay";
++
++	touchscreen@0 {
++		compatible = "himax,hx83121a-ts";
++		reg = <0>;
+ 
+-		hid-descr-addr = <0x1>;
++		// TODO: power supply, always on rencently
+ 		interrupts-extended = <&tlmm 175 IRQ_TYPE_LEVEL_LOW>;
++		reset-gpios = <&tlmm 99 GPIO_ACTIVE_LOW>;
++
++		panel = <&panel>;
+ 
+-		vdd-supply = <&vreg_misc_3p3>;
+-		vddl-supply = <&vreg_s10b>;
++		spi-max-frequency = <12000000>;
++
++		touchscreen-size-x = <2560>;
++		touchscreen-size-y = <1600>;
++
++		/*
++		 * internally handle invert first, two transformations are
++		 * non-comutative even if we can swap first.
++		 */
++		touchscreen-swapped-x-y;
++		touchscreen-inverted-x;
+ 
+ 		pinctrl-0 = <&ts0_default>;
+ 		pinctrl-names = "default";
+ 	};
+-
+ };
+ 
+ &i2c15 {
+@@ -637,7 +691,17 @@ embedded-controller@38 {
+ 		compatible = "huawei,gaokun3-ec";
+ 		reg = <0x38>;
+ 
+-		interrupts-extended = <&tlmm 103 IRQ_TYPE_LEVEL_LOW>;
++		#thermal-sensor-cells = <1>;
++
++		interrupts-extended = <&pdc 215 IRQ_TYPE_LEVEL_LOW>;
++		enable-gpios = <&tlmm 173 GPIO_ACTIVE_HIGH>;
++		bat-gpios = <&tlmm 41 GPIO_ACTIVE_HIGH>;
++
++		// not stable yet, so comment out it
++		// wakeup-source;
++
++		pinctrl-0 = <&ec_default>;
++		pinctrl-names = "default";
+ 
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+@@ -647,7 +711,6 @@ connector@0 {
+ 			reg = <0>;
+ 			power-role = "dual";
+ 			data-role = "dual";
+-
+ 			ports {
+ 				#address-cells = <1>;
+ 				#size-cells = <0>;
+@@ -655,7 +718,7 @@ ports {
+ 				port@0 {
+ 					reg = <0>;
+ 
+-					ucsi0_hs_in: endpoint {
++					ucsi0_hs_in: endpoint { // highspeed, usb2.0, role_switch
+ 						remote-endpoint = <&usb_0_dwc3_hs>;
+ 					};
+ 				};
+@@ -663,7 +726,7 @@ ucsi0_hs_in: endpoint {
+ 				port@1 {
+ 					reg = <1>;
+ 
+-					ucsi0_ss_in: endpoint {
++					ucsi0_ss_in: endpoint { // superspeed, usb3.0
+ 						remote-endpoint = <&usb_0_qmpphy_out>;
+ 					};
+ 				};
+@@ -725,7 +788,8 @@ &mdss0_dp0 {
+ };
+ 
+ &mdss0_dp0_out {
+-	data-lanes = <0 1>;
++	data-lanes = <0 1 2 3>;
++	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
+ 	remote-endpoint = <&usb_0_qmpphy_dp_in>;
+ };
+ 
+@@ -734,10 +798,92 @@ &mdss0_dp1 {
+ };
+ 
+ &mdss0_dp1_out {
+-	data-lanes = <0 1>;
++	data-lanes = <0 1 2 3>;
++	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
+ 	remote-endpoint = <&usb_1_qmpphy_dp_in>;
+ };
+ 
++&mdss0_dsi0 {
++	vdda-supply = <&vreg_l3b>;
++
++	qcom,dual-dsi-mode;
++	qcom,master-dsi;
++	qcom,sync-dual-dsi;
++
++	status = "okay";
++
++	panel: panel@0 {
++		compatible = "csot,ppc357db1-4", "himax,hx83121a";
++		reg = <0>;
++
++		pinctrl-0 = <&disp_reset_n>, <&mdp_vsync_active>;
++		pinctrl-names = "default";
++
++		reset-gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
++
++		vddi-supply = <&vreg_l2b>;
++		avdd-supply = <&vreg_avdd_5p5>;
++		avee-supply = <&vreg_avee_5p5>;
++		bl-supply = <&vreg_dsi_bl>;
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@0 {
++				reg = <0>;
++
++				panel_in_0: endpoint {
++					remote-endpoint = <&mdss0_dsi0_out>;
++				};
++			};
++
++			port@1 {
++				reg = <1>;
++
++				panel_in_1: endpoint {
++					remote-endpoint = <&mdss0_dsi1_out>;
++				};
++			};
++		};
++	};
++};
++
++&mdss0_dsi0_out {
++	data-lanes = <0 1 2 3>;
++	remote-endpoint = <&panel_in_0>;
++};
++
++&mdss0_dsi0_phy {
++	vdds-supply = <&vreg_l6b>;
++
++	status = "okay";
++};
++
++&mdss0_dsi1 {
++	vdda-supply = <&vreg_l3b>;
++
++	qcom,dual-dsi-mode;
++	qcom,sync-dual-dsi;
++
++	status = "okay";
++
++	/* DSI1 is slave, so use DSI0 clocks */
++	assigned-clock-parents = <&mdss0_dsi0_phy DSI_BYTE_PLL_CLK>,
++				 <&mdss0_dsi0_phy DSI_PIXEL_PLL_CLK>;
++};
++
++&mdss0_dsi1_out {
++	data-lanes = <0 1 2 3>;
++	remote-endpoint = <&panel_in_1>;
++};
++
++&mdss0_dsi1_phy {
++	vdds-supply = <&vreg_l6b>;
++
++	status = "okay";
++};
++
+ &pcie2a {
+ 	perst-gpios = <&tlmm 143 GPIO_ACTIVE_LOW>;
+ 	wake-gpios = <&tlmm 145 GPIO_ACTIVE_LOW>;
+@@ -785,6 +931,9 @@ wifi@0 {
+ 		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+ 		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+ 		vddrfa1p8-supply = <&vreg_pmu_rfa_1p7>;
++
++		/* HACK: qmi-chip-id=18 */
++		qcom,calibration-variant = "NTM_TW220";
+ 	};
+ };
+ 
+@@ -969,13 +1118,18 @@ &remoteproc_nsp0 {
+ 	status = "okay";
+ };
+ 
++&remoteproc_slpi {
++	firmware-name = "qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn";
++	status = "okay";
++};
++
+ &rxmacro {
+ 	status = "okay";
+ };
+ 
+ &sound {
+ 	compatible = "qcom,sc8280xp-sndcard";
+-	model = "SC8280XP-HUAWEI-MATEBOOKEGO";
++	model = "SC8280XP-HUAWEI-GAOKUN3";
+ 	audio-routing = "SpkrLeft IN", "WSA_SPK1 OUT",
+ 			"SpkrRight IN", "WSA_SPK2 OUT",
+ 			"IN1_HPHL", "HPHL_OUT",
+@@ -1125,6 +1279,8 @@ bluetooth {
+ 		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
+ 
+ 		max-speed = <3200000>;
++
++		local-bd-address = [ 00 11 22 33 44 55 ];
+ 	};
+ };
+ 
+@@ -1141,7 +1297,7 @@ &usb_0_dwc3_hs {
+ };
+ 
+ &usb_0_hsphy {
+-	vdda-pll-supply = <&vreg_l9d>;
++	vdda-pll-supply = <&vreg_l6d>;
+ 	vdda18-supply = <&vreg_l1c>;
+ 	vdda33-supply = <&vreg_l7d>;
+ 
+@@ -1149,9 +1305,10 @@ &usb_0_hsphy {
+ };
+ 
+ &usb_0_qmpphy {
+-	vdda-phy-supply = <&vreg_l9d>;
+-	vdda-pll-supply = <&vreg_l4d>;
++	vdda-phy-supply = <&vreg_l4d>;
++	vdda-pll-supply = <&vreg_l9d>;
+ 
++	mode-switch;
+ 	orientation-switch;
+ 
+ 	status = "okay";
+@@ -1178,7 +1335,7 @@ &usb_1_dwc3_hs {
+ };
+ 
+ &usb_1_hsphy {
+-	vdda-pll-supply = <&vreg_l4b>;
++	vdda-pll-supply = <&vreg_l6b>;
+ 	vdda18-supply = <&vreg_l1c>;
+ 	vdda33-supply = <&vreg_l13c>;
+ 
+@@ -1186,9 +1343,10 @@ &usb_1_hsphy {
+ };
+ 
+ &usb_1_qmpphy {
+-	vdda-phy-supply = <&vreg_l4b>;
+-	vdda-pll-supply = <&vreg_l3b>;
++	vdda-phy-supply = <&vreg_l3b>;
++	vdda-pll-supply = <&vreg_l4b>;
+ 
++	mode-switch;
+ 	orientation-switch;
+ 
+ 	status = "okay";
+@@ -1207,7 +1365,7 @@ &usb_2 {
+ };
+ 
+ &usb_2_hsphy0 {
+-	vdda-pll-supply = <&vreg_l1b>;
++	vdda-pll-supply = <&vreg_l6d>;
+ 	vdda18-supply = <&vreg_l1c>;
+ 	vdda33-supply = <&vreg_l7d>;
+ 
+@@ -1215,7 +1373,7 @@ &usb_2_hsphy0 {
+ };
+ 
+ &usb_2_hsphy1 {
+-	vdda-pll-supply = <&vreg_l8d>;
++	vdda-pll-supply = <&vreg_l6d>;
+ 	vdda18-supply = <&vreg_l1c>;
+ 	vdda33-supply = <&vreg_l7d>;
+ 
+@@ -1223,7 +1381,7 @@ &usb_2_hsphy1 {
+ };
+ 
+ &usb_2_hsphy2 {
+-	vdda-pll-supply = <&vreg_l10d>;
++	vdda-pll-supply = <&vreg_l6d>;
+ 	vdda18-supply = <&vreg_l8c>;
+ 	vdda33-supply = <&vreg_l2d>;
+ 
+@@ -1231,7 +1389,7 @@ &usb_2_hsphy2 {
+ };
+ 
+ &usb_2_hsphy3 {
+-	vdda-pll-supply = <&vreg_l10d>;
++	vdda-pll-supply = <&vreg_l6d>;
+ 	vdda18-supply = <&vreg_l8c>;
+ 	vdda33-supply = <&vreg_l2d>;
+ 
+@@ -1239,15 +1397,15 @@ &usb_2_hsphy3 {
+ };
+ 
+ &usb_2_qmpphy0 {
+-	vdda-phy-supply = <&vreg_l1b>;
+-	vdda-pll-supply = <&vreg_l4d>;
++	vdda-phy-supply = <&vreg_l4d>;
++	vdda-pll-supply = <&vreg_l1b>;
+ 
+ 	status = "okay";
+ };
+ 
+ &usb_2_qmpphy1 {
+-	vdda-phy-supply = <&vreg_l8d>;
+-	vdda-pll-supply = <&vreg_l4d>;
++	vdda-phy-supply = <&vreg_l4d>;
++	vdda-pll-supply = <&vreg_l8d>;
+ 
+ 	status = "okay";
+ };
+@@ -1300,8 +1458,28 @@ hastings_reg_en: hastings-reg-en-state {
+ };
+ 
+ &tlmm {
++	gpio-reserved-ranges = <70 2>, <74 6>, <83 4>, <125 2>, <128 2>;
++
++	avdd_reg_en: avdd-reg-en-state {
++		pins = "gpio52";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	avee_reg_en: avee-reg-en-state {
++		pins = "gpio53";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
+ 
+-	gpio-reserved-ranges = <70 2>, <74 6>, <83 4>, <125 2>, <128 2>, <154 4>;
++	bl_reg_en: bl-reg-en-state {
++		pins = "gpio0";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
+ 
+ 	bt_default: bt-default-state {
+ 		hstp-bt-en-pins {
+@@ -1318,6 +1496,36 @@ hstp-sw-ctrl-pins {
+ 		};
+ 	};
+ 
++	disp_reset_n: disp-reset-n-state {
++		pins = "gpio38";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++
++	ec_default: ec-default-state {
++		int-n-pins {
++			pins = "gpio103";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		en-pins {
++			pins = "gpio173";
++			function = "gpio";
++			drive-strength = <4>;
++			bias-pull-down;
++		};
++
++		bat-pins {
++			pins = "gpio41";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++	};
++
+ 	i2c4_default: i2c4-default-state {
+ 		pins = "gpio171", "gpio172";
+ 		function = "qup4";
+@@ -1332,6 +1540,13 @@ i2c15_default: i2c15-default-state {
+ 		bias-pull-up;
+ 	};
+ 
++	mdp_vsync_active: mdss-te-state {
++		pins = "gpio8";
++		function = "mdp_vsync";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
+ 	mode_pin_active: mode-pin-state {
+ 		pins = "gpio26";
+ 		function = "gpio";
+@@ -1411,6 +1626,39 @@ perst-n-pins {
+ 		};
+ 	};
+ 
++	spi6_default: spi6-default-state {
++		miso-n-pins {
++			pins = "gpio154";
++			function = "qup6";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++
++		mosi-n-pins {
++			pins = "gpio155";
++			function = "qup6";
++			drive-strength = <2>;
++			bias-pull-down;
++			output-high;
++		};
++
++		clk-n-pins {
++			pins = "gpio156";
++			function = "qup6";
++			drive-strength = <2>;
++			bias-pull-down;
++			output-high;
++		};
++
++		cs-n-pins {
++			pins = "gpio157";
++			function = "qup6";
++			drive-strength = <2>;
++			bias-pull-down;
++			output-high;
++		};
++	};
++
+ 	ts0_default: ts0-default-state {
+ 		int-n-pins {
+ 			pins = "gpio175";
+@@ -1424,7 +1672,21 @@ reset-n-pins {
+ 			function = "gpio";
+ 			drive-strength = <2>;
+ 			bias-disable;
+-			output-high;
++		};
++
++		/*
++		 * Host-interface select for the Himax HX83121A cascade IC.
++		 * The boot firmware happens to leave this pin high, which puts the IC
++		 * into I2C-HID mode; the IC then accepts SPI register access but never
++		 * reports touch data over SPI and never asserts its interrupt.
++		 * The pin has to be low before the touch firmware reloads.
++		 */
++		mode-n-pins {
++			pins = "gpio174";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++			output-low;
+ 		};
+ 	};
+ 
+@@ -1485,3 +1747,10 @@ wlan_en: wlan-en-state {
+ 		bias-pull-down;
+ 	};
+ };
++
++#include "sc8280xp-huawei-gaokun3-camera.dtsi"
++
++&venus {
++	firmware-name = "qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn";
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/qcom/sc8280xp.dtsi b/arch/arm64/boot/dts/qcom/sc8280xp.dtsi
+index b0de9e262..dece16dbf 100644
+--- a/arch/arm64/boot/dts/qcom/sc8280xp.dtsi
++++ b/arch/arm64/boot/dts/qcom/sc8280xp.dtsi
+@@ -11,7 +11,9 @@
+ #include <dt-bindings/clock/qcom,rpmh.h>
+ #include <dt-bindings/clock/qcom,sc8280xp-camcc.h>
+ #include <dt-bindings/clock/qcom,sc8280xp-lpasscc.h>
++#include <dt-bindings/clock/qcom,sm8350-videocc.h>
+ #include <dt-bindings/dma/qcom-gpi.h>
++#include <dt-bindings/firmware/qcom,scm.h>
+ #include <dt-bindings/interconnect/qcom,osm-l3.h>
+ #include <dt-bindings/interconnect/qcom,sc8280xp.h>
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+@@ -683,7 +685,12 @@ reserved-region@80b00000 {
+ 		};
+ 
+ 		reserved-region@83b00000 {
+-			reg = <0 0x83b00000 0 0x1700000>;
++			reg = <0 0x83b00000 0 0xf00000>;
++			no-map;
++		};
++
++		adsp_rpc_remote_heap_mem: adsp-rpc-remote-heap@84a00000 {
++			reg = <0x0 0x84a00000 0x0 0x800000>;
+ 			no-map;
+ 		};
+ 
+@@ -692,6 +699,11 @@ reserved-region@85b00000 {
+ 			no-map;
+ 		};
+ 
++		pil_video_mem: pil_video_region@86700000 {
++			reg = <0 0x86700000 0 0x500000>;
++			no-map;
++		};
++
+ 		pil_gpu_mem: gpu-mem@8bf00000 {
+ 			reg = <0 0x8bf00000 0 0x2000>;
+ 			no-map;
+@@ -2971,6 +2983,9 @@ fastrpc {
+ 					qcom,glink-channels = "fastrpcglink-apps-dsp";
+ 					label = "adsp";
+ 					qcom,non-secure-domain;
++					memory-region = <&adsp_rpc_remote_heap_mem>;
++					qcom,vmids = <QCOM_SCM_VMID_LPASS
++						      QCOM_SCM_VMID_ADSP_HEAP>;
+ 					#address-cells = <1>;
+ 					#size-cells = <0>;
+ 
+@@ -4209,6 +4224,86 @@ usb_1_dwc3_ss: endpoint {
+ 			};
+ 		};
+ 
++		venus: video-codec@aa00000 {
++			compatible = "qcom,sm8350-venus";
++			reg = <0 0x0aa00000 0 0x100000>;
++			interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
++
++			clocks = <&gcc GCC_VIDEO_AXI0_CLK>,
++				 <&videocc VIDEO_CC_MVS0C_CLK>,
++				 <&videocc VIDEO_CC_MVS0_CLK>;
++			clock-names = "iface",
++				      "core",
++				      "vcodec0_core";
++			power-domains = <&videocc MVS0C_GDSC>,
++					<&videocc MVS0_GDSC>,
++					<&rpmhpd SC8280XP_MX>;
++			power-domain-names = "venus",
++					     "vcodec0",
++					     "mx";
++
++			resets = <&gcc GCC_VIDEO_AXI0_CLK_ARES>;
++			reset-names = "core";
++
++			interconnects = <&gem_noc MASTER_APPSS_PROC 0 &config_noc SLAVE_VENUS_CFG 0>,
++					<&mmss_noc MASTER_VIDEO_P0 0 &mc_virt SLAVE_EBI1 0>,
++					<&mmss_noc MASTER_VIDEO_P0 0 &gem_noc SLAVE_LLCC 0>;
++			interconnect-names = "cpu-cfg",
++					     "video-mem",
++					     "video-llcc";
++
++			operating-points-v2 = <&venus_opp_table>;
++			iommus = <&apps_smmu 0x2e00 0x400>;
++			memory-region = <&pil_video_mem>;
++
++			status = "disabled";
++
++			video-decoder {
++				compatible = "venus-decoder";
++			};
++
++			video-encoder {
++				compatible = "venus-encoder";
++			};
++
++			venus_opp_table: opp-table {
++				compatible = "operating-points-v2";
++
++				opp-720000000 {
++					opp-hz = /bits/ 64 <720000000>;
++					required-opps = <&rpmhpd_opp_low_svs>;
++				};
++
++				opp-1014000000 {
++					opp-hz = /bits/ 64 <1014000000>;
++					required-opps = <&rpmhpd_opp_svs>;
++				};
++
++				opp-1098000000 {
++					opp-hz = /bits/ 64 <1098000000>;
++					required-opps = <&rpmhpd_opp_svs_l1>;
++				};
++
++				opp-1332000000 {
++					opp-hz = /bits/ 64 <1332000000>;
++					required-opps = <&rpmhpd_opp_nom>;
++				};
++			};
++		};
++
++		videocc: clock-controller@abf0000 {
++			compatible = "qcom,sc8280xp-videocc";
++			reg = <0 0x0abf0000 0 0x10000>;
++			clocks = <&rpmhcc RPMH_CXO_CLK>,
++				 <&rpmhcc RPMH_CXO_CLK_A>,
++				 <&sleep_clk>;
++			power-domains = <&rpmhpd SC8280XP_MMCX>;
++			required-opps = <&rpmhpd_opp_low_svs>;
++			#clock-cells = <1>;
++			#reset-cells = <1>;
++			#power-domain-cells = <1>;
++		};
++
+ 		cci0: cci@ac4a000 {
+ 			compatible = "qcom,sc8280xp-cci", "qcom,msm8996-cci";
+ 			reg = <0 0x0ac4a000 0 0x1000>;
+@@ -4634,8 +4729,12 @@ mdss0: display-subsystem@ae00000 {
+ 				      "core";
+ 			interrupts = <GIC_SPI 83 IRQ_TYPE_LEVEL_HIGH>;
+ 			interconnects = <&mmss_noc MASTER_MDP0 0 &mc_virt SLAVE_EBI1 0>,
+-					<&mmss_noc MASTER_MDP1 0 &mc_virt SLAVE_EBI1 0>;
+-			interconnect-names = "mdp0-mem", "mdp1-mem";
++					<&mmss_noc MASTER_MDP1 0 &mc_virt SLAVE_EBI1 0>,
++					<&gem_noc MASTER_APPSS_PROC 3
++					 &config_noc SLAVE_DISPLAY_CFG 3>;
++			interconnect-names = "mdp0-mem",
++					     "mdp1-mem",
++					     "cpu-cfg";
+ 			iommus = <&apps_smmu 0x1000 0x402>;
+ 			power-domains = <&dispcc0 MDSS_GDSC>;
+ 			resets = <&dispcc0 DISP_CC_MDSS_CORE_BCR>;
+@@ -4940,6 +5039,26 @@ mdss0_dsi0_phy: phy@ae94400 {
+ 				status = "disabled";
+ 			};
+ 
++			mdss0_dsi1_phy: phy@ae96400 {
++				compatible = "qcom,sc8280xp-dsi-phy-5nm",
++					     "qcom,sa8775p-dsi-phy-5nm";
++				reg = <0 0x0ae96400 0 0x200>,
++				      <0 0x0ae96600 0 0x280>,
++				      <0 0x0ae96900 0 0x280>;
++				reg-names = "dsi_phy",
++					    "dsi_phy_lane",
++					    "dsi_pll";
++
++				#clock-cells = <1>;
++				#phy-cells = <0>;
++
++				clocks = <&dispcc0 DISP_CC_MDSS_AHB_CLK>,
++					 <&rpmhcc RPMH_CXO_CLK>;
++				clock-names = "iface", "ref";
++
++				status = "disabled";
++			};
++
+ 			mdss0_dsi1: dsi@ae96000 {
+ 				compatible = "qcom,sc8280xp-dsi-ctrl",
+ 					     "qcom,sa8775p-dsi-ctrl",
+@@ -5002,26 +5121,6 @@ mdss0_dsi1_out: endpoint {
+ 				};
+ 			};
+ 
+-			mdss0_dsi1_phy: phy@ae96400 {
+-				compatible = "qcom,sc8280xp-dsi-phy-5nm",
+-					     "qcom,sa8775p-dsi-phy-5nm";
+-				reg = <0 0x0ae96400 0 0x200>,
+-				      <0 0x0ae96600 0 0x280>,
+-				      <0 0x0ae96900 0 0x280>;
+-				reg-names = "dsi_phy",
+-					    "dsi_phy_lane",
+-					    "dsi_pll";
+-
+-				#clock-cells = <1>;
+-				#phy-cells = <0>;
+-
+-				clocks = <&dispcc0 DISP_CC_MDSS_AHB_CLK>,
+-					 <&rpmhcc RPMH_CXO_CLK>;
+-				clock-names = "iface", "ref";
+-
+-				status = "disabled";
+-			};
+-
+ 			mdss0_dp1: displayport-controller@ae98000 {
+ 				compatible = "qcom,sc8280xp-dp";
+ 				reg = <0 0xae98000 0 0x200>,
+diff --git a/arch/arm64/configs/gaokun3_defconfig b/arch/arm64/configs/gaokun3_defconfig
+new file mode 100644
+index 000000000..f95adc9bf
+--- /dev/null
++++ b/arch/arm64/configs/gaokun3_defconfig
+@@ -0,0 +1,490 @@
++CONFIG_LOCALVERSION="-gaokun3"
++# CONFIG_LOCALVERSION_AUTO is not set
++CONFIG_SYSVIPC=y
++CONFIG_POSIX_MQUEUE=y
++CONFIG_NO_HZ_IDLE=y
++CONFIG_HIGH_RES_TIMERS=y
++CONFIG_BPF_SYSCALL=y
++CONFIG_BPF_JIT=y
++CONFIG_PREEMPT=y
++CONFIG_IRQ_TIME_ACCOUNTING=y
++CONFIG_BSD_PROCESS_ACCT=y
++CONFIG_BSD_PROCESS_ACCT_V3=y
++CONFIG_TASKSTATS=y
++CONFIG_TASK_XACCT=y
++CONFIG_TASK_IO_ACCOUNTING=y
++CONFIG_PSI=y
++CONFIG_IKCONFIG=y
++CONFIG_IKCONFIG_PROC=y
++CONFIG_MEMCG=y
++CONFIG_BLK_CGROUP=y
++CONFIG_RT_GROUP_SCHED=y
++CONFIG_CGROUP_PIDS=y
++CONFIG_CGROUP_FREEZER=y
++CONFIG_CGROUP_HUGETLB=y
++CONFIG_CPUSETS=y
++CONFIG_CGROUP_DEVICE=y
++CONFIG_CGROUP_CPUACCT=y
++CONFIG_CGROUP_PERF=y
++CONFIG_CGROUP_BPF=y
++CONFIG_CGROUP_MISC=y
++CONFIG_USER_NS=y
++CONFIG_CHECKPOINT_RESTORE=y
++CONFIG_SCHED_AUTOGROUP=y
++CONFIG_BLK_DEV_INITRD=y
++CONFIG_SYSFS_SYSCALL=y
++CONFIG_PROFILING=y
++CONFIG_ARCH_QCOM=y
++# CONFIG_ARM64_ERRATUM_2077057 is not set
++# CONFIG_ARM64_ERRATUM_3194386 is not set
++# CONFIG_ROCKCHIP_ERRATUM_3588001 is not set
++CONFIG_ARM64_VA_BITS_48=y
++CONFIG_COMPAT=y
++# CONFIG_ARM64_POE is not set
++CONFIG_RANDOMIZE_BASE=y
++CONFIG_HIBERNATION=y
++CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
++CONFIG_ENERGY_MODEL=y
++CONFIG_CPU_IDLE=y
++CONFIG_ARM_PSCI_CPUIDLE=y
++CONFIG_CPU_FREQ=y
++CONFIG_CPU_FREQ_STAT=y
++CONFIG_CPU_FREQ_GOV_POWERSAVE=m
++CONFIG_CPU_FREQ_GOV_USERSPACE=y
++CONFIG_CPU_FREQ_GOV_ONDEMAND=y
++CONFIG_CPU_FREQ_GOV_CONSERVATIVE=m
++CONFIG_CPUFREQ_DT_PLATDEV=y
++CONFIG_ARM_QCOM_CPUFREQ_HW=y
++CONFIG_VIRTUALIZATION=y
++CONFIG_KVM=y
++# CONFIG_SCHED_CLUSTER is not set
++CONFIG_MODULES=y
++CONFIG_MODULE_UNLOAD=y
++# CONFIG_BLOCK_LEGACY_AUTOLOAD is not set
++CONFIG_BLK_DEV_THROTTLING=y
++# CONFIG_CORE_DUMP_DEFAULT_ELF_HEADERS is not set
++CONFIG_BINFMT_MISC=m
++CONFIG_KSM=y
++CONFIG_MEMORY_FAILURE=y
++CONFIG_TRANSPARENT_HUGEPAGE=y
++CONFIG_CMA=y
++CONFIG_NET=y
++CONFIG_PACKET=y
++CONFIG_UNIX=y
++CONFIG_XFRM_USER=m
++CONFIG_INET=y
++CONFIG_IP_MULTICAST=y
++CONFIG_IP_ADVANCED_ROUTER=y
++CONFIG_IP_MULTIPLE_TABLES=y
++CONFIG_IP_PNP=y
++CONFIG_IP_PNP_DHCP=y
++CONFIG_IP_PNP_BOOTP=y
++CONFIG_INET_ESP=m
++CONFIG_IPV6_MULTIPLE_TABLES=y
++CONFIG_NETFILTER=y
++CONFIG_BRIDGE_NETFILTER=m
++CONFIG_NF_CONNTRACK=m
++CONFIG_NF_CONNTRACK_ZONES=y
++CONFIG_NF_CONNTRACK_EVENTS=y
++CONFIG_NF_CONNTRACK_FTP=m
++CONFIG_NF_CONNTRACK_TFTP=m
++CONFIG_NF_CT_NETLINK=m
++CONFIG_NF_TABLES=m
++CONFIG_NF_TABLES_INET=y
++CONFIG_NF_TABLES_NETDEV=y
++CONFIG_NFT_CT=m
++CONFIG_NFT_LOG=m
++CONFIG_NFT_LIMIT=m
++CONFIG_NFT_MASQ=m
++CONFIG_NFT_REDIR=m
++CONFIG_NFT_NAT=m
++CONFIG_NFT_REJECT=m
++CONFIG_NFT_COMPAT=m
++CONFIG_NFT_FIB_INET=m
++CONFIG_NFT_SOCKET=m
++CONFIG_NETFILTER_XTABLES_COMPAT=y
++CONFIG_NETFILTER_XTABLES_LEGACY=y
++CONFIG_NETFILTER_XT_SET=m
++CONFIG_NETFILTER_XT_TARGET_CHECKSUM=m
++CONFIG_NETFILTER_XT_TARGET_CONNMARK=m
++CONFIG_NETFILTER_XT_TARGET_LOG=m
++CONFIG_NETFILTER_XT_TARGET_MARK=m
++CONFIG_NETFILTER_XT_TARGET_NFLOG=m
++CONFIG_NETFILTER_XT_TARGET_TCPMSS=m
++CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=m
++CONFIG_NETFILTER_XT_MATCH_BPF=m
++CONFIG_NETFILTER_XT_MATCH_CGROUP=m
++CONFIG_NETFILTER_XT_MATCH_COMMENT=m
++CONFIG_NETFILTER_XT_MATCH_CONNMARK=m
++CONFIG_NETFILTER_XT_MATCH_CONNTRACK=m
++CONFIG_NETFILTER_XT_MATCH_LIMIT=m
++CONFIG_NETFILTER_XT_MATCH_MARK=m
++CONFIG_NETFILTER_XT_MATCH_MULTIPORT=m
++CONFIG_NETFILTER_XT_MATCH_OWNER=m
++CONFIG_NETFILTER_XT_MATCH_PKTTYPE=m
++CONFIG_NETFILTER_XT_MATCH_SOCKET=m
++CONFIG_NETFILTER_XT_MATCH_STATE=m
++CONFIG_NETFILTER_XT_MATCH_TCPMSS=m
++CONFIG_IP_SET=m
++CONFIG_IP_SET_HASH_IP=m
++CONFIG_IP_SET_HASH_NET=m
++CONFIG_NF_TPROXY_IPV4=m
++CONFIG_NFT_FIB_IPV4=m
++CONFIG_NF_TABLES_ARP=y
++CONFIG_IP_NF_IPTABLES=m
++CONFIG_IP_NF_MATCH_RPFILTER=m
++CONFIG_IP_NF_TARGET_REJECT=m
++CONFIG_IP_NF_NAT=m
++CONFIG_IP_NF_TARGET_MASQUERADE=m
++CONFIG_IP_NF_TARGET_REDIRECT=m
++CONFIG_IP_NF_RAW=m
++CONFIG_NF_TPROXY_IPV6=m
++CONFIG_NFT_FIB_IPV6=m
++CONFIG_IP6_NF_IPTABLES=m
++CONFIG_IP6_NF_MATCH_RPFILTER=m
++CONFIG_IP6_NF_TARGET_REJECT=m
++CONFIG_IP6_NF_RAW=m
++CONFIG_IP6_NF_NAT=m
++CONFIG_IP6_NF_TARGET_MASQUERADE=m
++CONFIG_NF_TABLES_BRIDGE=m
++CONFIG_BRIDGE=m
++CONFIG_BRIDGE_VLAN_FILTERING=y
++CONFIG_VLAN_8021Q=m
++CONFIG_NET_SCHED=y
++CONFIG_NET_CLS_CGROUP=m
++CONFIG_QRTR_SMD=m
++CONFIG_QRTR_TUN=m
++CONFIG_CGROUP_NET_PRIO=y
++CONFIG_BT=m
++CONFIG_BT_RFCOMM=m
++CONFIG_BT_HIDP=m
++CONFIG_BT_HCIUART=m
++CONFIG_BT_HCIUART_QCA=y
++CONFIG_CFG80211=m
++CONFIG_MAC80211=m
++CONFIG_RFKILL=m
++CONFIG_PCI=y
++CONFIG_PCIEPORTBUS=y
++CONFIG_PCIEAER=y
++CONFIG_PCIE_QCOM=y
++CONFIG_DEVTMPFS=y
++CONFIG_DEVTMPFS_MOUNT=y
++CONFIG_FW_LOADER_USER_HELPER=y
++CONFIG_FW_LOADER_COMPRESS=y
++CONFIG_FW_LOADER_COMPRESS_ZSTD=y
++# CONFIG_QCOM_EBI2 is not set
++CONFIG_MHI_BUS_PCI_GENERIC=m
++CONFIG_SYSFB_SIMPLEFB=y
++CONFIG_EFI_CAPSULE_LOADER=y
++CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE=y
++CONFIG_QCOM_QSEECOM=y
++CONFIG_QCOM_QSEECOM_UEFISECAPP=y
++CONFIG_OF_OVERLAY=y
++CONFIG_ZRAM=m
++CONFIG_BLK_DEV_LOOP=y
++CONFIG_BLK_DEV_NBD=m
++CONFIG_BLK_DEV_NVME=y
++CONFIG_NVME_MULTIPATH=y
++CONFIG_NVME_VERBOSE_ERRORS=y
++CONFIG_NVME_HWMON=y
++CONFIG_QCOM_FASTRPC=m
++CONFIG_NTSYNC=m
++CONFIG_SCSI=y
++# CONFIG_SCSI_PROC_FS is not set
++CONFIG_BLK_DEV_SD=y
++CONFIG_SCSI_SAS_ATTRS=y
++# CONFIG_SCSI_LOWLEVEL is not set
++CONFIG_MD=y
++CONFIG_BLK_DEV_DM=m
++CONFIG_DM_CRYPT=m
++CONFIG_DM_THIN_PROVISIONING=m
++CONFIG_DM_VERITY=m
++CONFIG_NETDEVICES=y
++CONFIG_DUMMY=m
++CONFIG_WIREGUARD=m
++CONFIG_MACVLAN=m
++CONFIG_IPVLAN=m
++CONFIG_VXLAN=m
++CONFIG_TUN=m
++CONFIG_VETH=m
++# CONFIG_ETHERNET is not set
++CONFIG_USB_NET_DRIVERS=m
++CONFIG_USB_RTL8152=m
++CONFIG_USB_USBNET=m
++# CONFIG_USB_NET_AX8817X is not set
++# CONFIG_USB_NET_AX88179_178A is not set
++# CONFIG_USB_NET_CDC_NCM is not set
++# CONFIG_USB_NET_NET1080 is not set
++CONFIG_USB_NET_RNDIS_HOST=m
++# CONFIG_USB_NET_CDC_SUBSET is not set
++# CONFIG_USB_NET_ZAURUS is not set
++# CONFIG_WLAN_VENDOR_ADMTEK is not set
++CONFIG_ATH11K=m
++CONFIG_ATH11K_PCI=m
++# CONFIG_WLAN_VENDOR_ATMEL is not set
++# CONFIG_WLAN_VENDOR_BROADCOM is not set
++# CONFIG_WLAN_VENDOR_INTEL is not set
++# CONFIG_WLAN_VENDOR_INTERSIL is not set
++# CONFIG_WLAN_VENDOR_MARVELL is not set
++# CONFIG_WLAN_VENDOR_MEDIATEK is not set
++# CONFIG_WLAN_VENDOR_MICROCHIP is not set
++# CONFIG_WLAN_VENDOR_PURELIFI is not set
++# CONFIG_WLAN_VENDOR_RALINK is not set
++# CONFIG_WLAN_VENDOR_REALTEK is not set
++# CONFIG_WLAN_VENDOR_RSI is not set
++# CONFIG_WLAN_VENDOR_SILABS is not set
++# CONFIG_WLAN_VENDOR_ST is not set
++# CONFIG_WLAN_VENDOR_TI is not set
++# CONFIG_WLAN_VENDOR_ZYDAS is not set
++# CONFIG_WLAN_VENDOR_QUANTENNA is not set
++CONFIG_INPUT_EVDEV=y
++# CONFIG_KEYBOARD_ATKBD is not set
++CONFIG_KEYBOARD_GPIO=y
++# CONFIG_INPUT_MOUSE is not set
++CONFIG_INPUT_TOUCHSCREEN=y
++CONFIG_TOUCHSCREEN_HIMAX_HX83121A_SPI=m
++CONFIG_INPUT_MISC=y
++CONFIG_INPUT_PM8941_PWRKEY=y
++CONFIG_INPUT_UINPUT=m
++# CONFIG_SERIO is not set
++CONFIG_LEGACY_PTY_COUNT=16
++CONFIG_SERIAL_QCOM_GENI=y
++CONFIG_SERIAL_QCOM_GENI_CONSOLE=y
++CONFIG_SERIAL_DEV_BUS=y
++# CONFIG_DEVPORT is not set
++CONFIG_I2C_CHARDEV=m
++CONFIG_I2C_QCOM_CCI=m
++CONFIG_I2C_QCOM_GENI=m
++CONFIG_I2C_SLAVE=y
++CONFIG_SPI=y
++CONFIG_SPI_QCOM_GENI=m
++CONFIG_SPMI=y
++CONFIG_PINCTRL_SINGLE=y
++CONFIG_PINCTRL_QCOM_SPMI_PMIC=y
++CONFIG_PINCTRL_LPASS_LPI=m
++CONFIG_PINCTRL_SC8280XP_LPASS_LPI=m
++CONFIG_POWER_RESET_QCOM_PON=y
++CONFIG_BATTERY_HUAWEI_GAOKUN=y
++CONFIG_THERMAL=y
++CONFIG_THERMAL_GOV_POWER_ALLOCATOR=y
++CONFIG_CPU_THERMAL=y
++CONFIG_DEVFREQ_THERMAL=y
++CONFIG_THERMAL_EMULATION=y
++CONFIG_QCOM_TSENS=y
++CONFIG_QCOM_SPMI_ADC_TM5=m
++CONFIG_QCOM_SPMI_TEMP_ALARM=m
++CONFIG_QCOM_LMH=m
++CONFIG_WATCHDOG=y
++CONFIG_QCOM_WDT=y
++CONFIG_MFD_SPMI_PMIC=y
++CONFIG_REGULATOR_FIXED_VOLTAGE=y
++CONFIG_REGULATOR_QCOM_REFGEN=m
++CONFIG_REGULATOR_QCOM_RPMH=y
++CONFIG_MEDIA_SUPPORT=m
++CONFIG_MEDIA_CAMERA_SUPPORT=y
++CONFIG_MEDIA_PLATFORM_SUPPORT=y
++CONFIG_MEDIA_USB_SUPPORT=y
++CONFIG_USB_VIDEO_CLASS=m
++CONFIG_V4L_PLATFORM_DRIVERS=y
++CONFIG_V4L_MEM2MEM_DRIVERS=y
++CONFIG_VIDEO_QCOM_CAMSS=m
++CONFIG_VIDEO_QCOM_IRIS=m
++CONFIG_VIDEO_HI846=m
++CONFIG_VIDEO_DW9714=m
++CONFIG_DRM=y
++CONFIG_DRM_LOAD_EDID_FIRMWARE=y
++CONFIG_DRM_MSM=m
++# CONFIG_DRM_MSM_MDP4 is not set
++# CONFIG_DRM_MSM_MDP5 is not set
++# CONFIG_DRM_MSM_DSI_28NM_PHY is not set
++# CONFIG_DRM_MSM_DSI_20NM_PHY is not set
++# CONFIG_DRM_MSM_DSI_28NM_8960_PHY is not set
++# CONFIG_DRM_MSM_DSI_14NM_PHY is not set
++# CONFIG_DRM_MSM_DSI_10NM_PHY is not set
++# CONFIG_DRM_MSM_HDMI is not set
++CONFIG_DRM_PANEL_HIMAX_HX83121A=m
++CONFIG_DRM_SIMPLEDRM=y
++CONFIG_FB=y
++CONFIG_FB_EFI=y
++CONFIG_BACKLIGHT_CLASS_DEVICE=y
++CONFIG_BACKLIGHT_PWM=m
++CONFIG_FRAMEBUFFER_CONSOLE_ROTATION=y
++CONFIG_SOUND=m
++CONFIG_SND=m
++# CONFIG_SND_DRIVERS is not set
++# CONFIG_SND_PCI is not set
++# CONFIG_SND_SPI is not set
++CONFIG_SND_USB_AUDIO=m
++CONFIG_SND_SOC=m
++CONFIG_SND_SOC_QCOM=m
++CONFIG_SND_SOC_SC8280XP=m
++CONFIG_SND_SOC_WCD938X_SDW=m
++CONFIG_SND_SOC_WSA883X=m
++CONFIG_SND_SOC_LPASS_WSA_MACRO=m
++CONFIG_SND_SOC_LPASS_VA_MACRO=m
++CONFIG_SND_SOC_LPASS_RX_MACRO=m
++CONFIG_SND_SOC_LPASS_TX_MACRO=m
++CONFIG_HIDRAW=y
++CONFIG_UHID=m
++CONFIG_HID_MULTITOUCH=m
++CONFIG_I2C_HID_OF=m
++CONFIG_USB=y
++# CONFIG_USB_PCI is not set
++CONFIG_USB_OTG=y
++CONFIG_USB_XHCI_HCD=y
++CONFIG_USB_STORAGE=m
++CONFIG_USB_UAS=m
++CONFIG_USB_DWC3=y
++# CONFIG_USB_DWC3_OF_SIMPLE is not set
++CONFIG_USB_SERIAL=m
++CONFIG_USB_SERIAL_FTDI_SIO=m
++CONFIG_USB_GADGET=y
++CONFIG_USB_CONFIGFS=m
++CONFIG_USB_CONFIGFS_SERIAL=y
++CONFIG_TYPEC=y
++CONFIG_TYPEC_TCPM=m
++CONFIG_TYPEC_TCPCI=m
++CONFIG_TYPEC_UCSI=y
++CONFIG_UCSI_HUAWEI_GAOKUN=y
++CONFIG_TYPEC_MUX_GPIO_SBU=m
++CONFIG_NEW_LEDS=y
++CONFIG_LEDS_CLASS=m
++CONFIG_LEDS_CLASS_MULTICOLOR=m
++CONFIG_LEDS_GPIO=m
++CONFIG_RTC_CLASS=y
++CONFIG_RTC_DRV_PM8XXX=y
++CONFIG_DMADEVICES=y
++CONFIG_QCOM_BAM_DMA=y
++CONFIG_QCOM_GPI_DMA=m
++CONFIG_QCOM_HIDMA_MGMT=y
++CONFIG_QCOM_HIDMA=y
++CONFIG_UDMABUF=y
++CONFIG_DMABUF_HEAPS=y
++CONFIG_DMABUF_HEAPS_SYSTEM=y
++CONFIG_DMABUF_HEAPS_CMA=y
++# CONFIG_VIRTIO_MENU is not set
++CONFIG_VHOST_NET=m
++# CONFIG_SURFACE_PLATFORMS is not set
++CONFIG_EC_HUAWEI_GAOKUN=y
++CONFIG_COMMON_CLK_QCOM=y
++CONFIG_QCOM_CLK_RPMH=y
++CONFIG_SC_CAMCC_8280XP=m
++CONFIG_SC_DISPCC_8280XP=m
++CONFIG_SC_GCC_8280XP=y
++CONFIG_SC_GPUCC_8280XP=m
++CONFIG_SC_LPASSCC_8280XP=m
++CONFIG_SM_VIDEOCC_8350=m
++CONFIG_HWSPINLOCK=y
++CONFIG_HWSPINLOCK_QCOM=y
++# CONFIG_FSL_ERRATUM_A008585 is not set
++# CONFIG_HISILICON_ERRATUM_161010101 is not set
++CONFIG_MAILBOX=y
++CONFIG_QCOM_IPCC=y
++CONFIG_ARM_SMMU=y
++CONFIG_ARM_SMMU_V3=y
++CONFIG_QCOM_IOMMU=y
++CONFIG_REMOTEPROC=y
++CONFIG_QCOM_Q6V5_ADSP=m
++CONFIG_QCOM_Q6V5_PAS=m
++CONFIG_QCOM_SYSMON=m
++CONFIG_RPMSG_CHAR=m
++CONFIG_RPMSG_CTRL=m
++CONFIG_RPMSG_QCOM_GLINK_SMEM=m
++CONFIG_SOUNDWIRE=m
++CONFIG_SOUNDWIRE_QCOM=m
++CONFIG_QCOM_AOSS_QMP=y
++CONFIG_QCOM_COMMAND_DB=y
++CONFIG_QCOM_GENI_SE=y
++CONFIG_QCOM_LLCC=m
++CONFIG_QCOM_PMIC_GLINK=m
++CONFIG_QCOM_RPMH=y
++CONFIG_QCOM_SMEM=y
++CONFIG_QCOM_SMP2P=y
++CONFIG_QCOM_SOCINFO=m
++CONFIG_QCOM_SPM=m
++CONFIG_QCOM_STATS=m
++CONFIG_QCOM_APR=m
++CONFIG_QCOM_ICC_BWMON=m
++CONFIG_QCOM_RPMHPD=y
++CONFIG_PM_DEVFREQ=y
++CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND=y
++CONFIG_DEVFREQ_GOV_PERFORMANCE=m
++CONFIG_DEVFREQ_GOV_POWERSAVE=m
++CONFIG_DEVFREQ_GOV_USERSPACE=m
++CONFIG_DEVFREQ_GOV_PASSIVE=y
++CONFIG_IIO=m
++CONFIG_QCOM_SPMI_ADC5=m
++CONFIG_PWM=y
++CONFIG_QCOM_PDC=y
++CONFIG_RESET_QCOM_AOSS=y
++CONFIG_RESET_QCOM_PDC=m
++CONFIG_PHY_QCOM_QMP=y
++# CONFIG_PHY_QCOM_QMP_PCIE_8996 is not set
++CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2=m
++CONFIG_ANDROID_BINDER_IPC=y
++CONFIG_ANDROID_BINDERFS=y
++CONFIG_NVMEM_QCOM_QFPROM=y
++CONFIG_NVMEM_RMEM=m
++CONFIG_NVMEM_SPMI_SDAM=m
++# CONFIG_SLIMBUS is not set
++CONFIG_INTERCONNECT_QCOM=y
++CONFIG_INTERCONNECT_QCOM_OSM_L3=m
++CONFIG_INTERCONNECT_QCOM_SC8280XP=y
++CONFIG_EXT4_FS=y
++CONFIG_EXT4_FS_POSIX_ACL=y
++CONFIG_EXT4_FS_SECURITY=y
++CONFIG_BTRFS_FS=y
++CONFIG_BTRFS_FS_POSIX_ACL=y
++CONFIG_FANOTIFY=y
++CONFIG_FANOTIFY_ACCESS_PERMISSIONS=y
++CONFIG_QUOTA=y
++CONFIG_AUTOFS_FS=m
++CONFIG_FUSE_FS=m
++CONFIG_OVERLAY_FS=m
++CONFIG_VFAT_FS=y
++CONFIG_EXFAT_FS=m
++CONFIG_NTFS_FS=m
++CONFIG_TMPFS_POSIX_ACL=y
++CONFIG_HUGETLBFS=y
++CONFIG_CONFIGFS_FS=y
++CONFIG_EFIVAR_FS=y
++CONFIG_SQUASHFS=m
++CONFIG_SQUASHFS_XATTR=y
++CONFIG_SQUASHFS_LZO=y
++CONFIG_SQUASHFS_XZ=y
++CONFIG_SQUASHFS_ZSTD=y
++CONFIG_NFS_FS=m
++CONFIG_NFS_V4=m
++CONFIG_NLS_CODEPAGE_437=y
++CONFIG_NLS_ASCII=y
++CONFIG_NLS_ISO8859_1=y
++CONFIG_SECURITY=y
++CONFIG_SECURITY_SELINUX=y
++CONFIG_SECURITY_APPARMOR=y
++CONFIG_SECURITY_LANDLOCK=y
++# CONFIG_INTEGRITY is not set
++CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,apparmor,integrity,bpf"
++CONFIG_CRYPTO_NULL=y
++CONFIG_CRYPTO_AES=y
++CONFIG_CRYPTO_DES=m
++CONFIG_CRYPTO_BLAKE2B=m
++CONFIG_CRYPTO_SHA1=y
++CONFIG_CRYPTO_SHA256=y
++CONFIG_CRYPTO_XXHASH=m
++CONFIG_CRYPTO_CRC32C=m
++CONFIG_CRYPTO_ZSTD=y
++CONFIG_CRYPTO_USER_API_HASH=m
++CONFIG_CRYPTO_USER_API_SKCIPHER=m
++CONFIG_CRYPTO_GHASH_ARM64_CE=y
++CONFIG_CRYPTO_AES_ARM64_BS=m
++CONFIG_CRYPTO_AES_ARM64_CE_CCM=y
++CONFIG_CRYPTO_DEV_QCE=m
++CONFIG_CRYPTO_DEV_QCOM_RNG=m
++CONFIG_DMA_CMA=y
++CONFIG_CMA_SIZE_MBYTES=128
++CONFIG_PRINTK_TIME=y
++CONFIG_DYNAMIC_DEBUG=y
++CONFIG_DEBUG_KERNEL=y
++CONFIG_DEBUG_FS=y
++# CONFIG_FTRACE is not set
++# CONFIG_RUNTIME_TESTING_MENU is not set
+diff --git a/drivers/bluetooth/btqca.c b/drivers/bluetooth/btqca.c
+index 10c496eae..2737f11a4 100644
+--- a/drivers/bluetooth/btqca.c
++++ b/drivers/bluetooth/btqca.c
+@@ -723,7 +723,7 @@ static int qca_check_bdaddr(struct hci_dev *hdev, const struct qca_fw_config *co
+ 	}
+ 
+ 	bda = (struct hci_rp_read_bd_addr *)skb->data;
+-	if (!bacmp(&bda->bdaddr, &config->bdaddr))
++	if (!bacmp(&bda->bdaddr, BDADDR_ANY))
+ 		hci_set_quirk(hdev, HCI_QUIRK_USE_BDADDR_PROPERTY);
+ 
+ 	kfree_skb(skb);
+diff --git a/drivers/gpu/drm/msm/Makefile b/drivers/gpu/drm/msm/Makefile
+index d0c3a4c67..fb5d6ca3e 100644
+--- a/drivers/gpu/drm/msm/Makefile
++++ b/drivers/gpu/drm/msm/Makefile
+@@ -127,6 +127,7 @@ msm-y += \
+ 	msm_ringbuffer.o \
+ 	msm_submitqueue.o \
+ 	msm_syncobj.o \
++	msm_telemetry.o \
+ 	msm_gpu_tracepoints.o \
+ 
+ msm-$(CONFIG_DRM_MSM_KMS) += \
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
+index ba810f26e..7a8d1136f 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
+@@ -12,7 +12,6 @@
+ #include "disp/msm_disp_snapshot.h"
+ #include "msm_dsc_helper.h"
+ 
+-#include <drm/display/drm_dsc_helper.h>
+ #include <drm/drm_managed.h>
+ 
+ #define DPU_DEBUG_VIDENC(e, fmt, ...) DPU_DEBUG("enc%d intf%d " fmt, \
+@@ -130,14 +129,10 @@ static void drm_mode_to_intf_timing_params(
+ 	if (phys_enc->hw_intf->cap->type != INTF_DP && timing->compression_en) {
+ 		struct drm_dsc_config *dsc =
+ 		       dpu_encoder_get_dsc_config(phys_enc->parent);
+-		/*
+-		 * TODO: replace drm_dsc_get_bpp_int with logic to handle
+-		 * fractional part if there is fraction
+-		 */
+-		timing->width = timing->width * drm_dsc_get_bpp_int(dsc) /
+-				(dsc->bits_per_component * 3);
+-		timing->xres = timing->width;
+ 		timing->dce_bytes_per_line = msm_dsc_get_bytes_per_line(dsc);
++		timing->width = DIV_ROUND_UP(timing->dce_bytes_per_line * 8,
++					     dsc->bits_per_component * 3);
++		timing->xres = timing->width;
+ 	}
+ }
+ 
+diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
+index 5e1b313f0..5e74a0686 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -2181,9 +2181,16 @@ int msm_dsi_host_xfer_prepare(struct mipi_dsi_host *host,
+ 	 * mdss interrupt is generated in mdp core clock domain
+ 	 * mdp clock need to be enabled to receive dsi interrupt
+ 	 */
+-	pm_runtime_get_sync(&msm_host->pdev->dev);
+-	cfg_hnd->ops->link_clk_set_rate(msm_host);
+-	cfg_hnd->ops->link_clk_enable(msm_host);
++	/*
++	 * When video mode is streaming, clocks are already enabled and
++	 * OPP is set by the video enable path. Skip redundant clock ops
++	 * to avoid xfer_restore dropping OPP to 0 during active video.
++	 */
++	if (!(msm_host->power_on && msm_host->enabled)) {
++		pm_runtime_get_sync(&msm_host->pdev->dev);
++		cfg_hnd->ops->link_clk_set_rate(msm_host);
++		cfg_hnd->ops->link_clk_enable(msm_host);
++	}
+ 
+ 	/* TODO: vote for bus bandwidth */
+ 
+@@ -2213,9 +2220,10 @@ void msm_dsi_host_xfer_restore(struct mipi_dsi_host *host,
+ 		dsi_set_tx_power_mode(1, msm_host);
+ 
+ 	/* TODO: unvote for bus bandwidth */
+-
+-	cfg_hnd->ops->link_clk_disable(msm_host);
+-	pm_runtime_put(&msm_host->pdev->dev);
++	if (!(msm_host->power_on && msm_host->enabled)) {
++		cfg_hnd->ops->link_clk_disable(msm_host);
++		pm_runtime_put(&msm_host->pdev->dev);
++	}
+ }
+ 
+ int msm_dsi_host_cmd_tx(struct mipi_dsi_host *host,
+diff --git a/drivers/gpu/drm/msm/msm_drv.c b/drivers/gpu/drm/msm/msm_drv.c
+index 32d5ebea2..b73ac7a16 100644
+--- a/drivers/gpu/drm/msm/msm_drv.c
++++ b/drivers/gpu/drm/msm/msm_drv.c
+@@ -178,6 +178,12 @@ static int msm_drm_init(struct device *dev, const struct drm_driver *drv,
+ 	if (priv->kms_init)
+ 		msm_drm_kms_post_init(dev);
+ 
++	/*
++	 * Best effort: publish GPU utilization, clock and temperature where
++	 * system monitors look for them.
++	 */
++	(void)msm_telemetry_init(dev, priv);
++
+ 	return 0;
+ 
+ err_msm_uninit:
+diff --git a/drivers/gpu/drm/msm/msm_drv.h b/drivers/gpu/drm/msm/msm_drv.h
+index 3787db877..2adeb099a 100644
+--- a/drivers/gpu/drm/msm/msm_drv.h
++++ b/drivers/gpu/drm/msm/msm_drv.h
+@@ -236,6 +236,9 @@ int msm_ioctl_perfcntr_config(struct drm_device *dev, void *data,
+ struct msm_perfcntr_state * msm_perfcntr_init(struct msm_gpu *gpu);
+ void msm_perfcntr_cleanup(struct msm_gpu *gpu);
+ 
++/* GPU telemetry: gpu_busy_percent plus a hwmon with temp1_input/freq1_input */
++int msm_telemetry_init(struct device *dev, struct msm_drm_private *priv);
++
+ #ifdef CONFIG_DEBUG_FS
+ unsigned long msm_gem_shrinker_shrink(struct drm_device *dev, unsigned long nr_to_scan);
+ #endif
+diff --git a/drivers/gpu/drm/msm/msm_gpu.h b/drivers/gpu/drm/msm/msm_gpu.h
+index 6c83b8cbb..953453f2f 100644
+--- a/drivers/gpu/drm/msm/msm_gpu.h
++++ b/drivers/gpu/drm/msm/msm_gpu.h
+@@ -150,6 +150,12 @@ struct msm_gpu_devfreq {
+ 	u64 busy_cycles;
+ 	/** @time: Time of last sampling period.  */
+ 	ktime_t time;
++	/** @busy_percent: GPU utilization (0..100) for the last window. */
++	u32 busy_percent;
++	/** @busy_window_us: Accumulated total time of the pending window. */
++	u64 busy_window_us;
++	/** @busy_window_busy_us: Accumulated busy time of the pending window. */
++	u64 busy_window_busy_us;
+ 	/** @idle_time: Time of last transition to idle.  */
+ 	ktime_t idle_time;
+ 	/**
+@@ -739,6 +745,8 @@ void msm_devfreq_suspend(struct msm_gpu *gpu);
+ void msm_devfreq_boost(struct msm_gpu *gpu, unsigned factor);
+ void msm_devfreq_active(struct msm_gpu *gpu);
+ void msm_devfreq_idle(struct msm_gpu *gpu);
++u32 msm_devfreq_get_busy_percent(struct msm_gpu *gpu);
++unsigned long msm_devfreq_get_freq(struct msm_gpu *gpu);
+ 
+ int msm_gpu_hw_init(struct msm_gpu *gpu);
+ 
+diff --git a/drivers/gpu/drm/msm/msm_gpu_devfreq.c b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
+index 2e1d5c343..5f5b7bc3d 100644
+--- a/drivers/gpu/drm/msm/msm_gpu_devfreq.c
++++ b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
+@@ -74,6 +74,31 @@ static unsigned long get_freq(struct msm_gpu *gpu)
+ 	return clk_get_rate(gpu->core_clk);
+ }
+ 
++/*
++ * A single devfreq sample covers polling_ms (50ms), which is far too noisy for
++ * the 1Hz consumers of gpu_busy_percent, so accumulate into a longer window
++ * before publishing.
++ */
++#define MSM_DEVFREQ_BUSY_WINDOW_US	500000
++
++static void msm_devfreq_update_busy_percent(struct msm_gpu_devfreq *df,
++		u64 busy_time, u64 total_time)
++{
++	u64 percent;
++
++	df->busy_window_us += total_time;
++	df->busy_window_busy_us += busy_time;
++
++	if (df->busy_window_us < MSM_DEVFREQ_BUSY_WINDOW_US)
++		return;
++
++	percent = div64_u64(df->busy_window_busy_us * 100,
++			    df->busy_window_us);
++	df->busy_percent = percent > 100 ? 100 : (u32)percent;
++	df->busy_window_us = 0;
++	df->busy_window_busy_us = 0;
++}
++
+ static int msm_devfreq_get_dev_status(struct device *dev,
+ 		struct devfreq_dev_status *status)
+ {
+@@ -91,6 +116,9 @@ static int msm_devfreq_get_dev_status(struct device *dev,
+ 	df->time = time;
+ 
+ 	if (df->suspended) {
++		df->busy_percent = 0;
++		df->busy_window_us = 0;
++		df->busy_window_busy_us = 0;
+ 		mutex_unlock(&df->lock);
+ 		status->busy_time = 0;
+ 		return 0;
+@@ -109,6 +137,8 @@ static int msm_devfreq_get_dev_status(struct device *dev,
+ 
+ 	status->busy_time = busy_time;
+ 
++	msm_devfreq_update_busy_percent(df, busy_time, status->total_time);
++
+ 	return 0;
+ }
+ 
+@@ -373,3 +403,48 @@ void msm_devfreq_idle(struct msm_gpu *gpu)
+ 	msm_hrtimer_queue_work(&df->idle_work, ms_to_ktime(1),
+ 			       HRTIMER_MODE_REL);
+ }
++
++/**
++ * msm_devfreq_get_busy_percent() - last measured GPU utilization
++ * @gpu: the GPU
++ *
++ * Returns the average utilization (0..100) over the last telemetry window, or
++ * zero when devfreq is not running for this GPU.
++ */
++u32 msm_devfreq_get_busy_percent(struct msm_gpu *gpu)
++{
++	struct msm_gpu_devfreq *df = &gpu->devfreq;
++	u32 percent;
++
++	if (!has_devfreq(gpu))
++		return 0;
++
++	mutex_lock(&df->lock);
++	percent = df->busy_percent;
++	mutex_unlock(&df->lock);
++
++	return percent;
++}
++
++/**
++ * msm_devfreq_get_freq() - current GPU clock in Hz
++ * @gpu: the GPU
++ *
++ * Reports the same frequency the devfreq core does, including the shadow value
++ * kept while the GPU is idling.  Never touches the hardware, so it is safe to
++ * call while the GPU is suspended.
++ */
++unsigned long msm_devfreq_get_freq(struct msm_gpu *gpu)
++{
++	struct msm_gpu_devfreq *df = &gpu->devfreq;
++	unsigned long freq;
++
++	if (!has_devfreq(gpu))
++		return 0;
++
++	mutex_lock(&df->lock);
++	freq = get_freq(gpu);
++	mutex_unlock(&df->lock);
++
++	return freq;
++}
+diff --git a/drivers/gpu/drm/msm/msm_telemetry.c b/drivers/gpu/drm/msm/msm_telemetry.c
+new file mode 100644
+index 000000000..243e2acb4
+--- /dev/null
++++ b/drivers/gpu/drm/msm/msm_telemetry.c
+@@ -0,0 +1,253 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Copyright (c) 2026 The easy-for-gaokun authors
++ *
++ * GPU telemetry for the msm DRM driver.
++ *
++ * System monitors follow the convention established by amdgpu/i915/xe and
++ * look for GPU utilization, clock and temperature under the DRM card's
++ * "device" link:
++ *
++ *	card?/device/gpu_busy_percent
++ *	card?/device/hwmon/hwmon?/temp1_input
++ *	card?/device/hwmon/hwmon?/freq1_input
++ *	card?/device/mem_info_vram_used
++ *
++ * On msm that link resolves to the platform device backing the DRM instance
++ * (the DRM core sets struct drm_device::dev to its parent, so card?/device is
++ * that parent), which is therefore where both the attribute group and the
++ * hwmon device are registered.
++ *
++ * mem_info_vram_used is the real amount of memory currently backing GEM
++ * objects (the same counter the gpu_mem_total tracepoint reports).  On this
++ * SoC there is no separate VRAM: the GPU allocates from system memory, so
++ * mem_info_vram_total is deliberately not published - a "total" would have to
++ * be invented, and userspace already renders a missing attribute as "N/A".
++ *
++ * Deliberately absent: power usage, power cap and the VRAM clock.  This
++ * hardware exposes no GPU power/current sensor and has no discrete VRAM
++ * clock; a synthesized number would be worse than reporting nothing, and
++ * userspace already renders a missing attribute as "N/A".
++ */
++
++#include <linux/hwmon.h>
++#include <linux/hwmon-sysfs.h>
++#include <linux/kobject.h>
++#include <linux/sysfs.h>
++#include <linux/thermal.h>
++
++#include "msm_drv.h"
++#include "msm_gpu.h"
++
++#define MSM_TELEMETRY_HWMON_NAME	"msm_gpu"
++#define MSM_TELEMETRY_GPU_TZ		"gpu-thermal"
++
++/*
++ * GNOME Resources locates the hwmon attributes with the glob
++ * "card?/device/hwmon/hwmon?" - a single '?', so it only ever matches
++ * hwmon0..hwmon9 and silently finds nothing once the index reaches two
++ * digits, which is what happens on a system with more than ten hwmon
++ * devices.  Publish a single digit alias for our own hwmon device so those
++ * monitors keep working; the canonical hwmonN entry, /sys/class/hwmon/* and
++ * the hwmon core itself are all unaffected.  Reported upstream as a glob bug;
++ * this alias can be dropped once it is fixed.
++ */
++#define MSM_TELEMETRY_HWMON_ALIAS	"hwmon0"
++
++/*
++ * The GPU may not have been lazily loaded yet (msm loads it on first use), in
++ * which case there is simply nothing to report.
++ */
++static struct msm_gpu *msm_telemetry_gpu(struct device *dev)
++{
++	struct msm_drm_private *priv = dev_get_drvdata(dev);
++	struct msm_gpu *gpu;
++
++	if (!priv)
++		return NULL;
++
++	gpu = priv->gpu;
++
++	return (gpu && gpu->funcs) ? gpu : NULL;
++}
++
++static ssize_t gpu_busy_percent_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct msm_gpu *gpu = msm_telemetry_gpu(dev);
++
++	return sysfs_emit(buf, "%u\n",
++			  gpu ? msm_devfreq_get_busy_percent(gpu) : 0);
++}
++static DEVICE_ATTR_RO(gpu_busy_percent);
++
++/*
++ * Total size of the GEM objects currently allocated, i.e. how much memory the
++ * GPU is holding.  Maintained by msm_gem.c, so this is a plain counter read
++ * and never touches powered down hardware.
++ */
++static ssize_t mem_info_vram_used_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct msm_drm_private *priv = dev_get_drvdata(dev);
++	u64 used = 0;
++
++	if (priv)
++		used = atomic64_read(&priv->total_mem);
++
++	return sysfs_emit(buf, "%llu\n", (unsigned long long)used);
++}
++static DEVICE_ATTR_RO(mem_info_vram_used);
++
++static struct attribute *msm_telemetry_attrs[] = {
++	&dev_attr_gpu_busy_percent.attr,
++	&dev_attr_mem_info_vram_used.attr,
++	NULL,
++};
++
++static const struct attribute_group msm_telemetry_group = {
++	.attrs = msm_telemetry_attrs,
++};
++
++/*
++ * hwmon: temp1_input uses the proper hwmon temp channel, freq1_input has to be
++ * a raw sensor attribute because hwmon has no frequency channel type (the same
++ * approach amdgpu and radeon take).
++ */
++
++static umode_t msm_telemetry_hwmon_is_visible(const void *drvdata,
++		enum hwmon_sensor_types type, u32 attr, int channel)
++{
++	if (type == hwmon_temp && attr == hwmon_temp_input)
++		return 0444;
++
++	return 0;
++}
++
++static int msm_telemetry_hwmon_read(struct device *dev,
++		enum hwmon_sensor_types type, u32 attr, int channel, long *val)
++{
++	struct thermal_zone_device *tz;
++	int temp, ret;
++
++	if (type != hwmon_temp || attr != hwmon_temp_input)
++		return -EOPNOTSUPP;
++
++	/*
++	 * Resolved on every read: the thermal zone is owned by the tsens
++	 * driver, which may well probe after us, and the lookup is a short
++	 * list walk.
++	 */
++	tz = thermal_zone_get_zone_by_name(MSM_TELEMETRY_GPU_TZ);
++	if (IS_ERR(tz))
++		return PTR_ERR(tz);
++
++	ret = thermal_zone_get_temp(tz, &temp);
++	if (ret)
++		return ret;
++
++	*val = temp;
++
++	return 0;
++}
++
++static ssize_t freq1_input_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct msm_gpu *gpu = msm_telemetry_gpu(dev);
++
++	return sysfs_emit(buf, "%lu\n",
++			  gpu ? msm_devfreq_get_freq(gpu) : 0UL);
++}
++static SENSOR_DEVICE_ATTR_RO(freq1_input, freq1_input, 0);
++
++static struct attribute *msm_telemetry_hwmon_attrs[] = {
++	&sensor_dev_attr_freq1_input.dev_attr.attr,
++	NULL,
++};
++
++static const struct attribute_group msm_telemetry_hwmon_group = {
++	.attrs = msm_telemetry_hwmon_attrs,
++};
++
++static const struct attribute_group *msm_telemetry_hwmon_groups[] = {
++	&msm_telemetry_hwmon_group,
++	NULL,
++};
++
++static const struct hwmon_channel_info *msm_telemetry_hwmon_info[] = {
++	HWMON_CHANNEL_INFO(temp, HWMON_T_INPUT),
++	NULL,
++};
++
++static const struct hwmon_ops msm_telemetry_hwmon_ops = {
++	.is_visible = msm_telemetry_hwmon_is_visible,
++	.read = msm_telemetry_hwmon_read,
++};
++
++static const struct hwmon_chip_info msm_telemetry_hwmon_chip_info = {
++	.ops = &msm_telemetry_hwmon_ops,
++	.info = msm_telemetry_hwmon_info,
++};
++
++static void msm_telemetry_remove_alias(void *data)
++{
++	struct kobject *parent = data;
++
++	sysfs_remove_link(parent, MSM_TELEMETRY_HWMON_ALIAS);
++}
++
++/**
++ * msm_telemetry_init() - publish GPU utilization, memory, clock and temperature
++ * @dev: the device backing the DRM instance (i.e. what card?/device points at)
++ * @priv: the driver's private state, used as the hwmon drvdata
++ *
++ * Best effort: the GPU may not be loaded yet when this runs, in which case the
++ * clock and utilization reads simply report zero until it is.
++ *
++ * Return: 0 on success, negative errno on failure.
++ */
++int msm_telemetry_init(struct device *dev, struct msm_drm_private *priv)
++{
++	struct device *hwmon;
++	int ret;
++
++	ret = devm_device_add_group(dev, &msm_telemetry_group);
++	if (ret) {
++		DRM_DEV_ERROR(dev, "couldn't add GPU telemetry attributes: %d\n",
++			      ret);
++		return ret;
++	}
++
++	hwmon = devm_hwmon_device_register_with_info(dev,
++			MSM_TELEMETRY_HWMON_NAME, priv,
++			&msm_telemetry_hwmon_chip_info,
++			msm_telemetry_hwmon_groups);
++	if (IS_ERR(hwmon)) {
++		ret = PTR_ERR(hwmon);
++		DRM_DEV_ERROR(dev, "couldn't register GPU hwmon: %d\n", ret);
++		return ret;
++	}
++
++	/*
++	 * Registered before the link is created so the devres unwind order is
++	 * link removal first, then hwmon unregistration.
++	 */
++	ret = devm_add_action_or_reset(dev, msm_telemetry_remove_alias,
++				       hwmon->kobj.parent);
++	if (ret) {
++		DRM_DEV_ERROR(dev, "couldn't set up hwmon alias cleanup: %d\n",
++			      ret);
++		return ret;
++	}
++
++	ret = sysfs_create_link(hwmon->kobj.parent, &hwmon->kobj,
++				MSM_TELEMETRY_HWMON_ALIAS);
++	if (ret)
++		DRM_DEV_DEBUG(dev, "couldn't add %s alias: %d\n",
++			      MSM_TELEMETRY_HWMON_ALIAS, ret);
++
++	DRM_DEV_DEBUG(dev, "GPU telemetry registered as %s\n", dev_name(hwmon));
++
++	return 0;
++}
+diff --git a/drivers/gpu/drm/panel/panel-himax-hx83121a.c b/drivers/gpu/drm/panel/panel-himax-hx83121a.c
+index 8b11fce4c..023d0a9dc 100644
+--- a/drivers/gpu/drm/panel/panel-himax-hx83121a.c
++++ b/drivers/gpu/drm/panel/panel-himax-hx83121a.c
+@@ -22,9 +22,9 @@
+ 
+ #include <video/mipi_display.h>
+ 
+-static bool enable_dsc;
++static bool enable_dsc = true;
+ module_param(enable_dsc, bool, 0);
+-MODULE_PARM_DESC(enable_dsc, "enable DSC on the panel (default: false)");
++MODULE_PARM_DESC(enable_dsc, "enable DSC on the panel (default: true)");
+ 
+ struct himax {
+ 	struct drm_panel panel;
+@@ -61,6 +61,7 @@ static const struct regulator_bulk_data himax_supplies[] = {
+ 	{ .supply = "vddi" },
+ 	{ .supply = "avdd" },
+ 	{ .supply = "avee" },
++	{ .supply = "bl" },
+ };
+ 
+ static inline struct himax *to_himax(struct drm_panel *panel)
+diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
+index 9b9ae8ac3..0aa769562 100644
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -1414,4 +1414,20 @@ config TOUCHSCREEN_HIMAX_HX83112B
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called himax_hx83112b.
+ 
++config TOUCHSCREEN_HIMAX_HX83121A_SPI
++	tristate "Himax HX83121A SPI touchscreen driver"
++	depends on SPI
++	select DRM_PANEL_BRIDGE
++	help
++	  Say Y here to enable support for Himax HX83121A touchscreens
++	  connected over SPI.
++
++	  This driver provides a complete touch-processing pipeline with
++	  CMF filtering, IIR temporal smoothing, palm rejection, weighted
++	  centroid detection, and multi-touch tracking.
++
++	  If unsure, say N.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called himax_hx83121a_spi.
+ endif
+diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
+index bfd9de833..329afd486 100644
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -119,3 +119,5 @@ obj-$(CONFIG_TOUCHSCREEN_IQS5XX)	+= iqs5xx.o
+ obj-$(CONFIG_TOUCHSCREEN_IQS7211)	+= iqs7211.o
+ obj-$(CONFIG_TOUCHSCREEN_ZINITIX)	+= zinitix.o
+ obj-$(CONFIG_TOUCHSCREEN_HIMAX_HX83112B)	+= himax_hx83112b.o
++obj-$(CONFIG_TOUCHSCREEN_HIMAX_HX83121A_SPI)	+= himax_hx83121a_spi.o
++himax_hx83121a_spi-y			:= himax-spi-core.o hx-algo.o
+diff --git a/drivers/input/touchscreen/himax-spi-core.c b/drivers/input/touchscreen/himax-spi-core.c
+new file mode 100644
+index 000000000..a6d94b4b0
+--- /dev/null
++++ b/drivers/input/touchscreen/himax-spi-core.c
+@@ -0,0 +1,2038 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Himax SPI Driver
++ * based on Himax hx83102j
++ *
++ * Copyright (C) 2019,2024 Himax Corporation.
++ * Copyright (C) 2026 Pengyu Luo <mitltlatltl@gmail.com>
++ */
++
++/* TODO: DT parse: vdd_dig & avdd_analog */
++
++#include<linux/dev_printk.h>
++
++#include <linux/delay.h>
++#include <linux/kernel.h>
++#include <linux/input/mt.h>
++#include <linux/input/touchscreen.h>
++#include <linux/interrupt.h>
++#include <linux/limits.h>
++#include <linux/mutex.h>
++#include <linux/module.h>
++
++static bool disable_pressure = true;
++/*
++ * 7200 frames at the IC's ~120 Hz frame rate is 60 s without a contact.  The
++ * idle policy costs a little first-touch latency (~one idle_poll_ms period),
++ * so it must not engage during the pauses of normal use; 2 s was visibly
++ * "not following the finger" and 60 s is far beyond any interaction gap.
++ */
++static uint idle_enter_frames = 7200;
++module_param(idle_enter_frames, uint, 0644);
++MODULE_PARM_DESC(idle_enter_frames,
++	"Enter low-power idle after this many consecutive frames without a contact"
++	" (0 = off, default 7200 = about 60 s at 120 Hz)");
++
++/*
++ * Diagnostic knobs.  They exist so the AFE transport can be characterised on
++ * real hardware without rebuilding the kernel for every experiment; none of
++ * them is meant to be enabled on a released kernel.
++ */
++static bool allow_any_afe_cmd;
++module_param(allow_any_afe_cmd, bool, 0644);
++MODULE_PARM_DESC(allow_any_afe_cmd,
++	"Diagnostic: let afe_cmd accept any command id instead of the known list");
++
++static bool afe_log_response = true;
++module_param(afe_log_response, bool, 0644);
++MODULE_PARM_DESC(afe_log_response, "Log the 16-byte AFE mailbox read-back");
++
++static bool afe_skip_trigger;
++module_param(afe_skip_trigger, bool, 0644);
++MODULE_PARM_DESC(afe_skip_trigger, "Diagnostic: write the command body without the trigger word");
++
++static bool afe_skip_readback;
++module_param(afe_skip_readback, bool, 0644);
++MODULE_PARM_DESC(afe_skip_readback, "Diagnostic: do not read the AFE mailbox back");
++
++static bool allow_raw_ahb;
++module_param(allow_raw_ahb, bool, 0644);
++MODULE_PARM_DESC(allow_raw_ahb,
++	"Diagnostic: expose the raw AHB read/write attribute (dangerous, off by default)");
++
++static uint idle_poll_ms = 30;
++module_param(idle_poll_ms, uint, 0644);
++MODULE_PARM_DESC(idle_poll_ms,
++	"Poll period in ms while the AFE idle mode is active (only used with idle_enter_frames)");
++
++module_param(disable_pressure, bool, 0444);
++MODULE_PARM_DESC(disable_pressure, "Disable ABS_MT_TOUCH_MAJOR and ABS_MT_PRESSURE axes (default: true)");
++#include <linux/spi/spi.h>
++#include <linux/math.h>
++#include <linux/math64.h>
++#include <linux/sysfs.h>
++#include <linux/workqueue.h>
++
++#include <drm/drm_panel.h>
++
++#include "hx-algo.h"
++
++#define HIMAX_BUS_RETRY					3
++/* SPI bus read header length */
++#define HIMAX_BUS_R_HLEN				3U
++/* SPI bus write header length */
++#define HIMAX_BUS_W_HLEN				2U
++/* TP SRAM address size and data size */
++#define HIMAX_REG_SZ					4U
++#define HIMAX_MAX_RX					60U
++#define HIMAX_MAX_TX					40U
++#define HIMAX_HX83121A_SAFE_MODE_PASSWORD		0x9527
++/* FIXME: this is for hx83120j, ~4928 for hx83121a 40 * 60 * 2 + 128 */
++#define HIMAX_HX83121A_STACK_SIZE			128U
++#define HIMAX_HX83121A_FULL_STACK_SZ \
++(HIMAX_HX83121A_STACK_SIZE + \
++(2 + HIMAX_MAX_RX * HIMAX_MAX_TX + \
++HIMAX_MAX_TX + HIMAX_MAX_RX) * 2)
++
++/* Clear 4 bytes data */
++#define HIMAX_DATA_CLEAR				0x00000000
++/* AHB register addresses */
++#define HIMAX_AHB_ADDR_BYTE_0				0x00
++#define HIMAX_AHB_ADDR_RDATA_BYTE_0			0x08
++#define HIMAX_AHB_ADDR_ACCESS_DIRECTION			0x0c
++#define HIMAX_AHB_ADDR_INCR4				0x0d
++#define HIMAX_AHB_ADDR_CONTI				0x13
++#define HIMAX_AHB_ADDR_EVENT_STACK			0x30
++#define HIMAX_AHB_ADDR_PSW_LB				0x31
++
++/* AHB register values/commands */
++#define HIMAX_AHB_CMD_ACCESS_DIRECTION_READ		0x00
++#define HIMAX_AHB_CMD_CONTI				0x31
++#define HIMAX_AHB_CMD_INCR4				0x10
++#define HIMAX_AHB_CMD_INCR4_ADD_4_BYTE			0x01
++#define HIMAX_AHB_CMD_LEAVE_SAFE_MODE			0x0000
++
++/* DSRAM flag addresses */
++#define HIMAX_DSRAM_ADDR_2ND_FLASH_RELOAD		0x100072c0
++#define HIMAX_DSRAM_ADDR_FLASH_RELOAD			0x10007f00
++#define HIMAX_DSRAM_ADDR_SORTING_MODE_EN		0x10007f04
++#define HIMAX_DSRAM_ADDR_SET_NFRAME			0x10007294
++
++/*
++ * AFE command mailbox (HX83121A).  Five 16-byte slots starting at
++ * 0x10007550, stride 0x10.  Protocol recovered by the clean-room Windows
++ * reimplementation awarson2233/EGoTouchRev (AfeController) and already
++ * carried by pgs666/EGoTouchRev-Linux (himax-spi-hw.c); this driver had no
++ * AFE transport at all before.
++ */
++#define HIMAX_HX83121A_AFE_CMD_SLOT_BASE		0x10007550
++#define HIMAX_HX83121A_AFE_CMD_SLOT_STRIDE		0x10
++#define HIMAX_HX83121A_AFE_CMD_SLOT_COUNT		5
++#define HIMAX_HX83121A_AFE_CMD_PACKET_SIZE		16
++#define HIMAX_HX83121A_AFE_CMD_START_CALIBRATION	0x01
++#define HIMAX_HX83121A_AFE_CMD_ENTER_IDLE		0x0a
++#define HIMAX_HX83121A_AFE_CMD_FORCE_SCAN_RATE		0x0e
++#define HIMAX_HX83121A_AFE_SCAN_RATE_120HZ		0x00
++/*
++ * The queue also has a host write pointer just below the slots.  The Windows
++ * reimplementation zeroes all five slots and this pointer once after chip
++ * init; without that the firmware may interpret stale slot contents.  This
++ * driver historically did neither, and an experiment on real hardware showed
++ * that *any* mailbox command (0x01 calibration, 0x0a enter-idle, 0x0e force
++ * scan rate) permanently stops the frame stream until a full re-init -- which
++ * is exactly what an uninitialised queue would look like.  Do what Windows
++ * does before drawing conclusions about individual commands.
++ */
++#define HIMAX_HX83121A_AFE_CMD_QUEUE_SZ \
++	(HIMAX_HX83121A_AFE_CMD_SLOT_COUNT * HIMAX_HX83121A_AFE_CMD_SLOT_STRIDE)
++#define HIMAX_HX83121A_AFE_CMD_WRITE_PTR		0x1000753c
++
++/*
++ * Firmware "IDLE mode" flag.  Address and both magic values are byte-identical
++ * in two independent sources: the GPL-2.0 Android vendor driver
++ * (google-modules/touch/himax_touch, himax_mcu_idle_mode()) and the Windows
++ * clean-room reverse engineering (awarson2233/EGoTouchRev, HimaxRegisters).
++ * fp_idle_mode(1) = disable FW idle, fp_idle_mode(0) = enable FW idle.
++ */
++#define HIMAX_HX83121A_DSRAM_ADDR_FW_MODE_STATUS	0x10007088
++#define HIMAX_HX83121A_DSRAM_DATA_IDLE_DISABLE		0x17
++#define HIMAX_HX83121A_DSRAM_DATA_IDLE_ENABLE		0x1f
++/* "AP is back" handshake; the Linux port replays it as 0 on resume. */
++#define HIMAX_HX83121A_DSRAM_ADDR_AP_NOTIFY_FW_SUSPEND	0x10007fd0
++
++/* Lower bound for idle_poll_ms: below this the poll costs more than the IRQ. */
++#define HIMAX_AFE_IDLE_POLL_MIN_MS			5U
++
++/* Byte offset into the SPI event buffer where the raw capacitance grid starts. */
++#define OFST						4
++
++/* dsram flag data */
++#define HIMAX_DSRAM_DATA_FW_RELOAD_DONE			0x000072c0
++/* hx83121a-specific register/dsram flags/data */
++#define HIMAX_HX83121A_DSRAM_ADDR_RAW_OUT_SEL		0x100072ec
++#define HIMAX_HX83121A_FLASH_SIZE			(255 * 1024)
++
++/* hardware register addresses */
++#define HIMAX_REG_ADDR_RELOAD_STATUS			0x80050000
++#define HIMAX_REG_ADDR_RELOAD_CRC32_RESULT		0x80050018
++#define HIMAX_REG_ADDR_RELOAD_ADDR_FROM			0x80050020
++#define HIMAX_REG_ADDR_RELOAD_ADDR_CMD_BEAT		0x80050028
++#define HIMAX_REG_ADDR_CTRL_FW				0x9000005c
++#define HIMAX_REG_ADDR_FW_STATUS			0x900000a8
++#define HIMAX_REG_ADDR_ICID				0x900000d0
++
++/* hardware reg data/flags */
++#define HIMAX_REG_DATA_FW_STATE_RUNNING			0x05
++#define HIMAX_REG_DATA_FW_STATE_SAFE_MODE		0x0c
++#define HIMAX_REG_DATA_FW_RE_INIT			0x00
++#define HIMAX_REG_DATA_FW_GO_SAFEMODE			0xa5
++#define HIMAX_REG_DATA_FW_IN_SAFEMODE			0x87
++#define HIMAX_REG_DATA_RELOAD_DONE			0x01
++#define HIMAX_REG_DATA_RELOAD_PASSWORD			0x99
++
++/* SPI CS setup time */
++#define HIMAX_SPI_CS_SETUP_TIME				300
++#define HIMAX_PANEL_REINIT_RETRIES			3
++#define HIMAX_PANEL_REINIT_DELAY_MS			50
++/* Let the panel and display pipeline settle before TDDI touch recovery. */
++#define HIMAX_PANEL_ENABLE_SETTLE_MS			300
++/* HIMAX SPI function select, 1st byte of any SPI command sequence */
++#define HIMAX_SPI_FUNCTION_READ				0xf3
++#define HIMAX_SPI_FUNCTION_WRITE			0xf2
++/* TODO: f4 for huawei? */
++
++union himax_dword_data {
++	u32 dword;
++	u16 word[2];
++	u8 byte[4];
++};
++
++struct himax_ts_data {
++	u8 *xfer_buf;
++	u8 *event_buf;
++	u32 spi_xfer_max_sz;
++	u32 xfer_buf_sz;
++	u32 event_buf_sz;
++	/* lock for irq_save */
++	spinlock_t irq_lock;
++	struct mutex op_lock;
++	bool irq_enabled;
++	bool irq_resume;
++	u8 afe_command_slot;
++	u32 idle_frames;
++	bool idle_active;
++	bool idle_sampling;
++	bool panel_prepared;
++	bool panel_enabled;
++	bool shutting_down;
++	struct gpio_desc *gpiod_rst;
++	struct device *dev;
++	struct spi_device *spi;
++	struct input_dev *input_dev;
++	struct touchscreen_properties props;
++	struct drm_panel_follower panel_follower;
++	struct delayed_work panel_reinit_work;
++	struct delayed_work idle_probe_work;
++	struct hx_algo *algo;
++};
++
++static void himax_report_tracked_state(struct himax_ts_data *ts, bool report_on);
++static int hx83121a_gaokun_read_event_stack(struct himax_ts_data *ts);
++static int himax_disable_fw_reload(struct himax_ts_data *ts);
++static int himax_mcu_power_on_init(struct himax_ts_data *ts);
++static int himax_mcu_check_crc(struct himax_ts_data *ts, u32 start_addr,
++			       int reload_length, u32 *crc_result);
++
++/*
++ * 1st byte is the spi function select, 2nd byte is the command belong to the
++ * spi function and 3rd byte is the dummy byte for IC to process the command.
++ */
++static int himax_spi_read(struct himax_ts_data *ts, u8 cmd, u8 *buf, u32 len)
++{
++	int ret;
++	int retry_cnt;
++	struct spi_message msg;
++
++	memset(ts->xfer_buf, 0, HIMAX_BUS_R_HLEN + len);
++	ts->xfer_buf[0] = HIMAX_SPI_FUNCTION_READ;
++	ts->xfer_buf[1] = cmd;
++	ts->xfer_buf[2] = 0x00;
++
++	struct spi_transfer xfer = {
++		.len = HIMAX_BUS_R_HLEN + len,
++		.tx_buf = ts->xfer_buf,
++		.rx_buf = ts->xfer_buf,
++		.cs_change = 0,
++	};
++
++	spi_message_init(&msg);
++	spi_message_add_tail(&xfer, &msg);
++
++	for (retry_cnt = 0; retry_cnt < HIMAX_BUS_RETRY; retry_cnt++) {
++		ret = spi_sync(ts->spi, &msg);
++		if (ret < 0)
++			// TODO: 确定一般会不会出现重试的情况
++			dev_err(&ts->spi->dev, "spi transfer error, %d, retry: %d", ret, retry_cnt);
++		else
++			break;
++	}
++
++	if (ret < 0)
++		return ret;
++
++	/* Destination may alias xfer_buf when caller reuses driver buffers. */
++	memmove(buf, ts->xfer_buf + HIMAX_BUS_R_HLEN, len);
++	return 0;
++}
++
++/*
++ * 1st byte is the spi function select and 2nd byte is the command belong to the
++ * spi function. Else is the data to write.
++ */
++static int himax_spi_write(struct himax_ts_data *ts, u8 *tx_buf, u32 len)
++{
++	int ret;
++	struct spi_message msg;
++	struct spi_transfer xfer = {
++		.tx_buf = tx_buf,
++		.len = len,
++		.cs_change = 0,
++	};
++
++	spi_message_init(&msg);
++	spi_message_add_tail(&xfer, &msg);
++
++	ret = spi_sync(ts->spi, &msg);
++	if (ret < 0) {
++		dev_err(&ts->spi->dev, "spi transfer error, %d", ret);
++		return ret;
++	}
++
++	return 0;
++}
++
++/* TODO: merge into spi_write, fix len (=len(data)) */
++static int himax_write(struct himax_ts_data *ts, u8 cmd, u8 *addr, const u8 *data, u32 len)
++{
++	/** @len: len(data) + len(addr) */
++	u8 *ptr = ts->xfer_buf;
++
++	memset(ts->xfer_buf, 0, len + HIMAX_BUS_W_HLEN);
++	ts->xfer_buf[0] = HIMAX_SPI_FUNCTION_WRITE;
++	ts->xfer_buf[1] = cmd;
++	ptr += HIMAX_BUS_W_HLEN;
++	len += HIMAX_BUS_W_HLEN;
++
++	if (addr) {
++		memcpy(ptr, addr, 4);
++		ptr += 4;
++	}
++
++	if (data)
++		memcpy(ptr, data, len - (ptr - ts->xfer_buf));
++
++	return himax_spi_write(ts, ts->xfer_buf, len);
++}
++
++/**
++ * himax_mcu_set_burst_mode() - Set burst mode for MCU
++ * @ts: Himax touch screen data
++ * @auto_add_4_byte: Enable auto add 4 byte mode
++ *
++ * Set burst mode for MCU, which is used for read/write data from/to MCU.
++ * HIMAX_AHB_ADDR_CONTI config the IC to take data continuously,
++ * HIMAX_AHB_ADDR_INCR4 config the IC to auto increment the address by 4 byte when
++ * each 4 bytes read/write.
++ *
++ * Return: 0 on success, negative error code on failure
++ */
++static int himax_mcu_set_burst_mode(struct himax_ts_data *ts, bool auto_add_4_byte)
++{
++	int ret;
++	u8 tmp;
++
++	tmp = HIMAX_AHB_CMD_CONTI;
++	ret = himax_write(ts, HIMAX_AHB_ADDR_CONTI, NULL, &tmp, 1);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: write ahb_addr_conti failed\n", __func__);
++		return ret;
++	}
++
++	tmp = HIMAX_AHB_CMD_INCR4;
++	if (auto_add_4_byte)
++		tmp |= HIMAX_AHB_CMD_INCR4_ADD_4_BYTE;
++
++	ret = himax_write(ts, HIMAX_AHB_ADDR_INCR4, NULL, &tmp, 1);
++	if (ret < 0)
++		dev_err(ts->dev, "%s: write ahb_addr_incr4 failed\n", __func__);
++
++	return ret;
++}
++
++/*
++ * Read data from himax internal registers and SRAM
++ *
++ * We write the (SRAM)address to AHB register to tell where to read. Then set
++ * the access direction to read, and read the data from AHB register.
++ */
++static int himax_mcu_register_read(struct himax_ts_data *ts, u32 addr, u8 *buf, u32 len)
++{
++	int ret;
++	u8 direction_switch = HIMAX_AHB_CMD_ACCESS_DIRECTION_READ;
++	union himax_dword_data target_addr;
++
++	ret = himax_mcu_set_burst_mode(ts, len > HIMAX_REG_SZ);
++	if (ret)
++		return ret;
++
++	target_addr.dword = cpu_to_le32(addr);
++	ret = himax_write(ts, HIMAX_AHB_ADDR_BYTE_0, target_addr.byte, NULL, 4);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: write ahb_addr_byte_0 failed\n", __func__);
++		return ret;
++	}
++
++	ret = himax_write(ts, HIMAX_AHB_ADDR_ACCESS_DIRECTION, NULL,
++				  &direction_switch, 1);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: write ahb_addr_access_direction failed\n", __func__);
++		return ret;
++	}
++
++	ret = himax_spi_read(ts, HIMAX_AHB_ADDR_RDATA_BYTE_0, buf, len);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: read ahb_addr_rdata_byte_0 failed\n", __func__);
++		return ret;
++	}
++
++	return himax_mcu_set_burst_mode(ts, !(len > HIMAX_REG_SZ));
++}
++
++/* Write the internal (SRAM)address and data to AHB register */
++static int himax_mcu_register_write(struct himax_ts_data *ts, u32 addr, const u8 *buf, u32 len)
++{
++	int ret;
++
++	union himax_dword_data target_addr;
++
++	ret = himax_mcu_set_burst_mode(ts, len > HIMAX_REG_SZ);
++	if (ret)
++		return ret;
++
++	target_addr.dword = cpu_to_le32(addr);
++	ret = himax_write(ts, HIMAX_AHB_ADDR_BYTE_0,
++				target_addr.byte, buf, len + HIMAX_REG_SZ);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: write ahb_addr_byte_0 failed\n", __func__);
++	}
++
++	return himax_mcu_set_burst_mode(ts, !(len > HIMAX_REG_SZ));
++}
++
++/*
++ * Wakeup IC bus interface. The IC may enter sleep mode and need to wakeup
++ * before any operation.
++ */
++static int himax_mcu_interface_on(struct himax_ts_data *ts)
++{
++	int ret;
++	u8 buf[HIMAX_REG_SZ];
++	u8 buf2[HIMAX_REG_SZ];
++	u32 retry_cnt;
++	const u32 burst_retry_limit = 10;
++
++	/* Read a dummy register to wake up BUS. */
++	ret = himax_spi_read(ts, HIMAX_AHB_ADDR_RDATA_BYTE_0, buf, 4);
++	if (ret < 0)
++		goto err;
++
++	for (retry_cnt = 0; retry_cnt < burst_retry_limit; retry_cnt++) {
++		ret = himax_mcu_set_burst_mode(ts, false);
++		if (ret < 0)
++			goto err;
++
++		/* Check cmd */
++		ret = himax_spi_read(ts, HIMAX_AHB_ADDR_CONTI, buf, 1);
++		if (ret < 0)
++			goto err;
++
++		ret = himax_spi_read(ts, HIMAX_AHB_ADDR_INCR4, buf2, 1);
++		if (ret < 0)
++			goto err;
++
++		if (buf[0] == HIMAX_AHB_CMD_CONTI && buf2[0] == HIMAX_AHB_CMD_INCR4)
++			return 0;
++
++		usleep_range(1000, 1100);
++	}
++
++err:
++	dev_err(ts->dev, "%s: failed!\n", __func__);
++
++	return -EIO;
++}
++
++static void himax_pin_reset(struct himax_ts_data *ts)
++{
++	/* TODO: reduce to 10ms, 20ms? */
++	gpiod_set_value_cansleep(ts->gpiod_rst, 1);
++	usleep_range(20000, 20100);
++	gpiod_set_value_cansleep(ts->gpiod_rst, 0);
++	usleep_range(50000, 50100);
++}
++
++static void himax_int_enable(struct himax_ts_data *ts, bool enable)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&ts->irq_lock, flags);
++	if (enable && ts->irq_enabled == false)
++		enable_irq(ts->spi->irq);
++	else if (!enable && ts->irq_enabled == true)
++		disable_irq_nosync(ts->spi->irq);
++	ts->irq_enabled = enable;
++	spin_unlock_irqrestore(&ts->irq_lock, flags);
++}
++
++static void himax_quiesce_irq(struct himax_ts_data *ts)
++{
++	himax_int_enable(ts, false);
++	synchronize_irq(ts->spi->irq);
++}
++
++static void himax_hx83121a_afe_build_command(u8 command, u8 value, u8 *packet)
++{
++	u32 sum = 0;
++	u16 checksum;
++	int i;
++
++	memset(packet, 0, HIMAX_HX83121A_AFE_CMD_PACKET_SIZE);
++	packet[0] = 0xa8;
++	packet[1] = 0x8a;
++	packet[2] = command;
++	packet[4] = value;
++
++	for (i = 0; i < HIMAX_HX83121A_AFE_CMD_PACKET_SIZE; i += 2)
++		sum += packet[i] | ((u16)packet[i + 1] << 8);
++
++	checksum = (u16)(0U - sum);
++	packet[14] = checksum & 0xff;
++	packet[15] = checksum >> 8;
++
++	/*
++	 * The magic header participates in the checksum, then the trigger write
++	 * supplies it after the body has reached the slot.
++	 */
++	packet[0] = 0;
++	packet[1] = 0;
++}
++
++static int himax_hx83121a_afe_send_command(struct himax_ts_data *ts,
++					   u8 command, u8 value)
++{
++	u8 packet[HIMAX_HX83121A_AFE_CMD_PACKET_SIZE];
++	u8 trigger[4] = { 0xa8, 0x8a, command, 0x00 };
++	u8 response[HIMAX_HX83121A_AFE_CMD_PACKET_SIZE];
++	u32 addr;
++	int ret;
++
++	addr = HIMAX_HX83121A_AFE_CMD_SLOT_BASE +
++		       (ts->afe_command_slot % HIMAX_HX83121A_AFE_CMD_SLOT_COUNT) *
++		       HIMAX_HX83121A_AFE_CMD_SLOT_STRIDE;
++	himax_hx83121a_afe_build_command(command, value, packet);
++
++	ret = himax_mcu_register_write(ts, addr, packet, sizeof(packet));
++	if (ret)
++		return ret;
++	if (!afe_skip_trigger) {
++		ret = himax_mcu_register_write(ts, addr, trigger, sizeof(trigger));
++		if (ret)
++			return ret;
++	}
++	if (!afe_skip_readback) {
++		ret = himax_mcu_register_read(ts, addr, response, sizeof(response));
++		if (ret)
++			return ret;
++		if (afe_log_response)
++			dev_info(ts->dev, "AFE 0x%02x/0x%02x reply %*ph\n",
++				 command, value, (int)sizeof(response), response);
++	}
++
++	ts->afe_command_slot++;
++
++	return 0;
++}
++
++/*
++ * Zero the five command slots and the host write pointer, exactly like the
++ * Windows runtime does once after chip init.
++ */
++static int himax_hx83121a_afe_reset_queue(struct himax_ts_data *ts)
++{
++	u8 zero[HIMAX_HX83121A_AFE_CMD_QUEUE_SZ] = { 0 };
++	u8 ptr[HIMAX_REG_SZ] = { 0 };
++	int ret;
++
++	ret = himax_mcu_register_write(ts, HIMAX_HX83121A_AFE_CMD_SLOT_BASE,
++				       zero, sizeof(zero));
++	if (ret) {
++		dev_err(ts->dev, "AFE queue clear failed\n");
++		return ret;
++	}
++
++	ret = himax_mcu_register_write(ts, HIMAX_HX83121A_AFE_CMD_WRITE_PTR,
++				       ptr, sizeof(ptr));
++	if (ret) {
++		dev_err(ts->dev, "AFE write pointer reset failed\n");
++		return ret;
++	}
++
++	ts->afe_command_slot = 0;
++
++	return 0;
++}
++
++static void himax_lock(struct himax_ts_data *ts)
++{
++	unsigned long flags;
++
++	/*
++	 * Remember whether the interrupt was live before masking it: quiesce_irq()
++	 * only disables, and the original unlock() never re-enabled, so *every*
++	 * sysfs access used to leave the touch interrupt masked until the next
++	 * full re-init.  That silently invalidated a whole round of idle-mode
++	 * measurements (any "AFE command stops the stream" reading was really
++	 * "writing a sysfs attribute stopped the host from servicing the IRQ").
++	 */
++	spin_lock_irqsave(&ts->irq_lock, flags);
++	ts->irq_resume = ts->irq_enabled;
++	spin_unlock_irqrestore(&ts->irq_lock, flags);
++
++	himax_quiesce_irq(ts);
++	mutex_lock(&ts->op_lock);
++}
++
++static void himax_unlock(struct himax_ts_data *ts)
++{
++	bool resume = ts->irq_resume && ts->panel_enabled &&
++		      !ts->idle_active && !ts->shutting_down;
++
++	mutex_unlock(&ts->op_lock);
++	if (resume)
++		himax_int_enable(ts, true);
++	ts->irq_resume = false;
++}
++
++static void himax_mcu_ic_reset(struct himax_ts_data *ts, bool int_off)
++{
++	if (int_off)
++		himax_int_enable(ts, false);
++
++	himax_pin_reset(ts);
++
++	if (int_off)
++		himax_int_enable(ts, true);
++}
++
++/**
++ * sense_off: stop MCU
++ * 1. request FW to stop
++ * 2. enter safe mode (and reset TCON for some ICs).
++ *
++ * @check_en: confirm if the FW is stopped
++ */
++static int himax_sense_off(struct himax_ts_data *ts, bool check_en)
++{
++	int ret;
++	u32 retry_cnt;
++	const u32 stop_fw_retry_limit = 35;
++	const u32 enter_safe_mode_retry_limit = 5;
++	const union himax_dword_data safe_mode = {
++		.dword = cpu_to_le32(HIMAX_REG_DATA_FW_GO_SAFEMODE)
++	};
++	union himax_dword_data data;
++
++	dev_info(ts->dev, "%s: check %s\n", __func__, check_en ? "True" : "False");
++	if (!check_en)
++		goto without_check;
++
++	for (retry_cnt = 0; retry_cnt < stop_fw_retry_limit; retry_cnt++) {
++		if (retry_cnt == 0 ||
++		    (data.byte[0] != HIMAX_REG_DATA_FW_GO_SAFEMODE &&
++		    data.byte[0] != HIMAX_REG_DATA_FW_RE_INIT &&
++		    data.byte[0] != HIMAX_REG_DATA_FW_IN_SAFEMODE)) {
++			ret = himax_mcu_register_write(ts, HIMAX_REG_ADDR_CTRL_FW,
++						       safe_mode.byte, 4);
++			if (ret < 0) {
++				dev_err(ts->dev, "%s: stop FW failed\n", __func__);
++				return ret;
++			}
++		}
++		usleep_range(10000, 11000);
++
++		ret = himax_mcu_register_read(ts, HIMAX_REG_ADDR_FW_STATUS, data.byte, 4);
++		if (ret < 0) {
++			dev_err(ts->dev, "%s: read central state failed\n", __func__);
++			return ret;
++		}
++		if (data.byte[0] != HIMAX_REG_DATA_FW_STATE_RUNNING) {
++			dev_info(ts->dev, "%s: Do not need wait FW, Status = 0x%02X!\n", __func__,
++			  data.byte[0]);
++			break;
++		}
++
++		ret = himax_mcu_register_read(ts, HIMAX_REG_ADDR_CTRL_FW, data.byte, 4);
++		if (ret < 0) {
++			dev_err(ts->dev, "%s: read ctrl FW failed\n", __func__);
++			return ret;
++		}
++		if (data.byte[0] == HIMAX_REG_DATA_FW_IN_SAFEMODE)
++			break;
++	}
++
++	if (data.byte[0] != HIMAX_REG_DATA_FW_IN_SAFEMODE)
++		dev_warn(ts->dev, "%s: Failed to stop FW!\n", __func__);
++
++without_check:
++	for (retry_cnt = 0; retry_cnt < enter_safe_mode_retry_limit; retry_cnt++) {
++		/* set Enter safe mode : 0x31 ==> 0x9527 */
++		data.word[0] = cpu_to_le16(HIMAX_HX83121A_SAFE_MODE_PASSWORD);
++		ret = himax_write(ts, HIMAX_AHB_ADDR_PSW_LB, NULL, data.byte, 2);
++		if (ret < 0) {
++			dev_err(ts->dev, "%s: enter safe mode failed\n", __func__);
++			return ret;
++		}
++
++		/* Check enter_save_mode */
++		ret = himax_mcu_register_read(ts, HIMAX_REG_ADDR_FW_STATUS, data.byte, 4);
++		if (ret < 0) {
++			dev_err(ts->dev, "%s: read central state failed\n", __func__);
++			return ret;
++		}
++
++		if (data.byte[0] == HIMAX_REG_DATA_FW_STATE_SAFE_MODE) {
++			dev_info(ts->dev, "%s: Safe mode entered\n", __func__);
++			return 0;
++		}
++
++		usleep_range(10000, 10100); // TODO: 5ms for HX83121?
++		himax_pin_reset(ts);
++	}
++	dev_err(ts->dev, "%s: failed!\n", __func__);
++
++	return -EIO;
++}
++
++static int hx83102j_sense_off(struct himax_ts_data *ts, bool check_en)
++{
++	return himax_sense_off(ts, check_en);
++}
++
++/**
++ * @sw_reset: true for software reset, false for hardware reset
++ *     true: write IC to leave safe mode
++ *     false: pin reset
++ *
++ * make MCU restart running the FW
++ */
++static int himax_sense_on(struct himax_ts_data *ts, bool sw_reset)
++{
++	int ret;
++	const union himax_dword_data re_init = {
++		.dword = cpu_to_le32(HIMAX_REG_DATA_FW_RE_INIT)
++	};
++	union himax_dword_data data;
++
++	ret = himax_mcu_interface_on(ts);
++	if (ret < 0)
++		return ret;
++
++	ret = himax_mcu_register_write(ts, HIMAX_REG_ADDR_CTRL_FW, re_init.byte, 4);
++	if (ret < 0)
++		return ret;
++	usleep_range(10000, 11000);
++	if (!sw_reset) {
++		himax_mcu_ic_reset(ts, false);
++	} else {
++		data.word[0] = cpu_to_le16(HIMAX_AHB_CMD_LEAVE_SAFE_MODE);
++		ret = himax_write(ts, HIMAX_AHB_ADDR_PSW_LB, NULL, data.byte, 2);
++		if (ret < 0)
++			return ret;
++	}
++	/* TODO: more operations for other himax ICs */
++
++	return 0;
++}
++
++static int hx83121a_chip_detect(struct himax_ts_data *ts)
++{
++	int ret;
++	u32 retry_cnt;
++	const u32 read_icid_retry_limit = 5;
++	union himax_dword_data data;
++
++	himax_pin_reset(ts);
++
++	ret = himax_mcu_interface_on(ts);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: read ahb_addr_conti failed\n", __func__);
++		return ret;
++	}
++
++	ret = hx83102j_sense_off(ts, false);
++	if (ret)
++		return ret;
++
++	for (retry_cnt = 0; retry_cnt < read_icid_retry_limit; retry_cnt++) {
++		ret = himax_mcu_register_read(ts, HIMAX_REG_ADDR_ICID, data.byte, 4);
++		if (ret) {
++			dev_err(ts->dev, "%s: Read IC ID Fail\n", __func__);
++			return ret;
++		}
++
++		/*
++		 * For suffix > F, it should be (data.byte[1] & 0xF) + 'A'; // or 'a'
++		 * e.g. hx83102j: 0x83102900
++		 */
++		data.dword = le32_to_cpu(data.dword) >> 8;
++		dev_info(ts->dev, "Detected IC HX%06X\n", data.dword);
++
++		if (data.dword == 0x83121a)
++			return 0;
++	}
++	return -ENODEV;
++}
++
++/* -------------------------------------------------------------------------- */
++/* input 子系统 */
++static int himax_input_dev_config(struct himax_ts_data *ts)
++{
++	struct input_dev *input_dev;
++	int ret;
++
++	input_dev = devm_input_allocate_device(ts->dev);
++	if (!input_dev)
++		return -ENOMEM;
++
++	ts->input_dev = input_dev;
++	input_set_drvdata(input_dev, ts);
++
++	input_dev->name = "Himax Capacitive TouchScreen";
++	input_dev->phys = "input/ts";
++	input_dev->id.bustype = BUS_SPI;
++
++	/* Standard capacitive touchscreen fuzz (8) to absorb static finger deformation
++	 * during clicks, preventing libinput from treating 10px drifts as swipes. */
++	input_set_abs_params(ts->input_dev, ABS_MT_POSITION_X,
++			     0, SZ_64K - 1, 8, 0);
++	input_set_abs_params(ts->input_dev, ABS_MT_POSITION_Y,
++			     0, SZ_64K - 1, 8, 0);
++	// TODO: 根据触点附近数据集建模得到
++	if (!disable_pressure) {
++		input_set_abs_params(ts->input_dev, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
++		input_set_abs_params(ts->input_dev, ABS_MT_PRESSURE, 0, 4095, 0, 0);
++		dev_info(ts->dev, "pressure/touch_major axes enabled\n");
++	} else {
++		dev_info(ts->dev, "pressure/touch_major axes disabled by module parameter\n");
++	}
++	touchscreen_parse_properties(ts->input_dev, true, &ts->props);
++
++	ret = input_mt_init_slots(ts->input_dev, HIMAX_MAX_TOUCH,
++				  INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
++	if (ret)
++		return ret;
++
++	ret = input_register_device(ts->input_dev);
++	if (ret)
++		return ret;
++
++	return 0;
++}
++
++static void himax_release_all_touches(struct himax_ts_data *ts)
++{
++	if (ts->algo) {
++		memset(ts->algo->tracks, 0, sizeof(ts->algo->tracks));
++		ts->algo->touch_start_frames = 0;
++		ts->algo->touch_active = false;
++		ts->algo->iir_initialized = false;
++	}
++
++	if (ts->input_dev)
++		himax_report_tracked_state(ts, false);
++}
++
++static int himax_hw_reinit(struct himax_ts_data *ts, bool check_crc)
++{
++	u32 crc_hw;
++	int ret;
++
++	himax_release_all_touches(ts);
++
++	ret = hx83121a_chip_detect(ts);
++	if (ret) {
++		dev_err(ts->dev, "%s: IC detect failed\n", __func__);
++		goto out_enable_irq;
++	}
++
++	if (check_crc) {
++		ret = himax_mcu_check_crc(ts, 0, HIMAX_HX83121A_FLASH_SIZE, &crc_hw);
++		if (ret || crc_hw) {
++			if (!ret && crc_hw)
++				ret = -EINVAL;
++			dev_err(ts->dev, "hw crc failed, fw broken, fix it on windows\n");
++			goto out_enable_irq;
++		}
++	}
++
++	ret = himax_disable_fw_reload(ts);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: disable FW reload fail\n", __func__);
++		goto out_enable_irq;
++	}
++
++	ret = himax_mcu_power_on_init(ts);
++	if (ret < 0)
++		dev_err(ts->dev, "%s: power-on init failed\n", __func__);
++
++out_enable_irq:
++	if (!ret)
++		himax_int_enable(ts, true);
++	return ret;
++}
++
++static int himax_hw_reinit_retry(struct himax_ts_data *ts, bool check_crc,
++				 int retries, unsigned int delay_ms,
++				 const char *reason)
++{
++	int ret;
++	int attempt;
++
++	for (attempt = 1; attempt <= retries; attempt++) {
++		ret = himax_hw_reinit(ts, check_crc);
++		if (!ret)
++			return 0;
++
++		if (attempt < retries) {
++			dev_warn(ts->dev,
++				 "%s reinit attempt %d/%d failed, retrying in %u ms\n",
++				 reason, attempt, retries, delay_ms);
++			msleep(delay_ms);
++		}
++	}
++
++	dev_err(ts->dev, "%s reinit failed after %d attempts\n", reason, retries);
++	return ret;
++}
++
++static void himax_power_down(struct himax_ts_data *ts)
++{
++	himax_release_all_touches(ts);
++	gpiod_set_value_cansleep(ts->gpiod_rst, 1);
++}
++
++static int himax_panel_prepared(struct drm_panel_follower *follower)
++{
++	struct himax_ts_data *ts = container_of(follower, struct himax_ts_data,
++						panel_follower);
++
++	himax_lock(ts);
++	if (ts->shutting_down) {
++		himax_unlock(ts);
++		return 0;
++	}
++
++	ts->panel_prepared = true;
++	himax_unlock(ts);
++
++	return 0;
++}
++
++static void himax_panel_reinit_work(struct work_struct *work)
++{
++	struct himax_ts_data *ts = container_of(to_delayed_work(work),
++						struct himax_ts_data,
++						panel_reinit_work);
++	int ret;
++
++	himax_lock(ts);
++	if (ts->shutting_down || !ts->panel_prepared || !ts->panel_enabled) {
++		himax_unlock(ts);
++		return;
++	}
++
++	ts->idle_active = false;
++	ts->idle_sampling = false;
++
++	ret = himax_hw_reinit_retry(ts, false,
++				    HIMAX_PANEL_REINIT_RETRIES,
++				    HIMAX_PANEL_REINIT_DELAY_MS,
++				    "panel");
++	if (ret)
++		himax_power_down(ts);
++	himax_unlock(ts);
++}
++
++static int himax_panel_enabled(struct drm_panel_follower *follower)
++{
++	struct himax_ts_data *ts = container_of(follower, struct himax_ts_data,
++						panel_follower);
++
++	cancel_delayed_work_sync(&ts->idle_probe_work);
++
++	himax_lock(ts);
++	if (ts->shutting_down) {
++		himax_unlock(ts);
++		return 0;
++	}
++
++	ts->panel_enabled = true;
++	ts->idle_active = false;
++	ts->idle_sampling = false;
++	himax_unlock(ts);
++
++	mod_delayed_work(system_wq, &ts->panel_reinit_work,
++			 msecs_to_jiffies(HIMAX_PANEL_ENABLE_SETTLE_MS));
++	return 0;
++}
++
++static int himax_panel_disabling(struct drm_panel_follower *follower)
++{
++	struct himax_ts_data *ts = container_of(follower, struct himax_ts_data,
++						panel_follower);
++
++	cancel_delayed_work_sync(&ts->panel_reinit_work);
++	cancel_delayed_work_sync(&ts->idle_probe_work);
++
++	himax_lock(ts);
++	ts->panel_enabled = false;
++	ts->idle_active = false;
++	ts->idle_sampling = false;
++	if (ts->panel_prepared)
++		himax_power_down(ts);
++	himax_unlock(ts);
++
++	return 0;
++}
++
++static int himax_panel_unpreparing(struct drm_panel_follower *follower)
++{
++	struct himax_ts_data *ts = container_of(follower, struct himax_ts_data,
++						panel_follower);
++
++	cancel_delayed_work_sync(&ts->panel_reinit_work);
++	cancel_delayed_work_sync(&ts->idle_probe_work);
++
++	himax_lock(ts);
++	ts->panel_enabled = false;
++	ts->panel_prepared = false;
++	ts->idle_active = false;
++	ts->idle_sampling = false;
++	himax_power_down(ts);
++	himax_unlock(ts);
++
++	return 0;
++}
++
++static ssize_t inplace_reset_store(struct device *dev,
++				   struct device_attribute *attr,
++				   const char *buf, size_t count)
++{
++	struct himax_ts_data *ts = dev_get_drvdata(dev);
++	bool do_reset;
++	int ret;
++
++	ret = kstrtobool(buf, &do_reset);
++	if (ret)
++		return ret;
++
++	if (!do_reset)
++		return count;
++
++	cancel_delayed_work_sync(&ts->panel_reinit_work);
++	cancel_delayed_work_sync(&ts->idle_probe_work);
++
++	himax_lock(ts);
++	if (ts->shutting_down) {
++		ret = -ENODEV;
++		goto out_unlock;
++	}
++
++	if (!ts->panel_prepared || !ts->panel_enabled) {
++		ret = -EHOSTDOWN;
++		goto out_unlock;
++	}
++
++	ts->idle_active = false;
++	ts->idle_sampling = false;
++
++	ret = himax_hw_reinit_retry(ts, false,
++				    HIMAX_PANEL_REINIT_RETRIES,
++				    HIMAX_PANEL_REINIT_DELAY_MS,
++				    "manual");
++out_unlock:
++	himax_unlock(ts);
++	if (ret)
++		return ret;
++
++	return count;
++}
++
++/*
++ * Diagnostic escape hatch for the AFE command mailbox.  Write "<cmd> <val>" in
++ * hex, e.g. "0e 00" (force 120 Hz) or "0a 00" (enter low-power idle).  Only the
++ * command ids recovered so far are accepted, so a typo cannot poke an unknown
++ * firmware entry point -- unless the diagnostic allow_any_afe_cmd is set.
++ */
++static ssize_t afe_cmd_store(struct device *dev, struct device_attribute *attr,
++			     const char *buf, size_t count)
++{
++	struct himax_ts_data *ts = dev_get_drvdata(dev);
++	unsigned int command, value;
++	int ret;
++
++	if (sscanf(buf, "%x %x", &command, &value) != 2)
++		return -EINVAL;
++
++	if (!allow_any_afe_cmd) {
++		switch (command) {
++		case HIMAX_HX83121A_AFE_CMD_START_CALIBRATION:
++		case HIMAX_HX83121A_AFE_CMD_ENTER_IDLE:
++		case HIMAX_HX83121A_AFE_CMD_FORCE_SCAN_RATE:
++			break;
++		default:
++			dev_warn(ts->dev, "refusing unknown AFE command 0x%02x\n",
++				 command);
++			return -EINVAL;
++		}
++	}
++
++	himax_lock(ts);
++	ret = himax_hx83121a_afe_send_command(ts, command, value);
++	himax_unlock(ts);
++	if (ret)
++		return ret;
++
++	dev_info(ts->dev, "AFE command 0x%02x/0x%02x sent\n", command, value);
++	return count;
++}
++
++/*
++ * One SPI frame read straight out of the firmware event stack, summarised as
++ * two checksums.  Reading it twice with a delay tells us whether the IC is
++ * still scanning after an AFE command: an idle IC that stopped scanning
++ * returns frozen data, a merely "quiet" one keeps producing new frames.
++ */
++static ssize_t frame_show(struct device *dev, struct device_attribute *attr,
++			  char *buf)
++{
++	struct himax_ts_data *ts = dev_get_drvdata(dev);
++	u32 sum = 0, grid = 0;
++	u16 *p;
++	int i, ret;
++
++	himax_lock(ts);
++	ret = himax_mcu_interface_on(ts);
++	if (!ret)
++		ret = hx83121a_gaokun_read_event_stack(ts);
++	himax_unlock(ts);
++	if (ret)
++		return ret;
++
++	for (i = 0; i < ts->event_buf_sz; i++)
++		sum += ts->event_buf[i];
++
++	p = (u16 *)(ts->event_buf + OFST);
++	for (i = 0; i < 16; i++)
++		grid += p[i];
++
++	return sysfs_emit(buf, "bytes_sum=%u grid16_sum=%u head=%*ph\n",
++			  sum, grid, 32, ts->event_buf);
++}
++
++/*
++ * Raw AHB access, for characterising firmware registers that no public source
++ * documents.  Gated by allow_raw_ahb and never enabled in a release build.
++ *   echo "r <addr> [len]"            > regs
++ *   echo "w <addr> <b0> <b1> ..."    > regs
++ */
++static ssize_t regs_store(struct device *dev, struct device_attribute *attr,
++			  const char *buf, size_t count)
++{
++	struct himax_ts_data *ts = dev_get_drvdata(dev);
++	unsigned int addr, len = HIMAX_REG_SZ;
++	u8 data[64];
++	const char *p = buf;
++	char op;
++	int i, ret;
++	int consumed = 0;
++
++	if (!allow_raw_ahb) {
++		dev_warn(ts->dev, "raw AHB access disabled (allow_raw_ahb=0)\n");
++		return -EPERM;
++	}
++
++	if (sscanf(p, " %c %x%n", &op, &addr, &consumed) != 2)
++		return -EINVAL;
++	p += consumed;
++
++	if (op == 'r') {
++		if (sscanf(p, " %x", &len) != 1)
++			len = HIMAX_REG_SZ;
++		if (!len || len > sizeof(data))
++			return -EINVAL;
++
++		himax_lock(ts);
++		ret = himax_mcu_register_read(ts, addr, data, len);
++		himax_unlock(ts);
++		if (ret)
++			return ret;
++
++		dev_info(ts->dev, "AHB R %08x (%u): %*ph\n", addr, len,
++			 (int)len, data);
++		return count;
++	}
++
++	if (op == 'w') {
++		unsigned int val;
++		int n = 0;
++
++		while (n < (int)sizeof(data) &&
++		       sscanf(p, " %x%n", &val, &i) == 1) {
++			data[n++] = val & 0xff;
++			p += i;
++		}
++		if (!n)
++			return -EINVAL;
++
++		himax_lock(ts);
++		ret = himax_mcu_register_write(ts, addr, data, n);
++		if (!ret)
++			ret = himax_mcu_register_read(ts, addr, data, n);
++		himax_unlock(ts);
++		if (ret)
++			return ret;
++
++		dev_info(ts->dev, "AHB W %08x (%d): %*ph\n", addr, n, n, data);
++		return count;
++	}
++
++	return -EINVAL;
++}
++
++/*
++ * Explicit interrupt gate for experiments: masking the interrupt must not stop
++ * the IC from scanning (the mask lives in the TLMM, not on the SPI link), which
++ * is exactly what a host-side idle policy needs -- frames stay readable while
++ * the host stops paying for one interrupt per frame.
++ */
++static ssize_t irq_gate_store(struct device *dev, struct device_attribute *attr,
++			      const char *buf, size_t count)
++{
++	struct himax_ts_data *ts = dev_get_drvdata(dev);
++	bool on;
++	int ret;
++
++	ret = kstrtobool(buf, &on);
++	if (ret)
++		return ret;
++
++	himax_lock(ts);
++	himax_int_enable(ts, !on);
++	ts->irq_resume = false;
++	himax_unlock(ts);
++
++	dev_info(ts->dev, "diagnostic: interrupt %s\n", on ? "masked" : "live");
++	return count;
++}
++
++/*
++ * Read-only state of the idle policy; makes "how many contact-free frames have
++ * accumulated" observable instead of inferred from interrupt rates.
++ */
++static ssize_t idle_state_show(struct device *dev, struct device_attribute *attr,
++			       char *buf)
++{
++	struct himax_ts_data *ts = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "active=%d sampling=%d frames=%u threshold=%u poll_ms=%u\n",
++			  ts->idle_active, ts->idle_sampling, ts->idle_frames,
++			  idle_enter_frames, idle_poll_ms);
++}
++
++static DEVICE_ATTR_WO(afe_cmd);
++static DEVICE_ATTR_WO(inplace_reset);
++static DEVICE_ATTR_WO(regs);
++static DEVICE_ATTR_WO(irq_gate);
++static DEVICE_ATTR_RO(frame);
++static DEVICE_ATTR_RO(idle_state);
++
++static const struct attribute *himax_diag_attrs[] = {
++	&dev_attr_inplace_reset.attr,
++	&dev_attr_afe_cmd.attr,
++	&dev_attr_regs.attr,
++	&dev_attr_irq_gate.attr,
++	&dev_attr_frame.attr,
++	&dev_attr_idle_state.attr,
++	NULL,
++};
++
++/* ---- sysfs: algo parameter group ---- */
++
++#define HX_ALGO_ATTR_BOOL_RW(_name)					\
++static ssize_t _name##_show(struct device *dev,				\
++			    struct device_attribute *attr, char *buf)	\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	return sysfs_emit(buf, "%d\n", ts->algo->_name ? 1 : 0);	\
++}									\
++static ssize_t _name##_store(struct device *dev,			\
++			     struct device_attribute *attr,		\
++			     const char *buf, size_t count)		\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	bool val;							\
++	int ret = kstrtobool(buf, &val);				\
++	if (ret)							\
++		return ret;						\
++	ts->algo->_name = val;						\
++	return count;							\
++}									\
++static DEVICE_ATTR_RW(_name)
++
++#define HX_ALGO_ATTR_S16_RW(_name)					\
++static ssize_t _name##_show(struct device *dev,				\
++			    struct device_attribute *attr, char *buf)	\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	return sysfs_emit(buf, "%d\n", (int)ts->algo->_name);		\
++}									\
++static ssize_t _name##_store(struct device *dev,			\
++			     struct device_attribute *attr,		\
++			     const char *buf, size_t count)		\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	s16 val;							\
++	int ret = kstrtos16(buf, 0, &val);				\
++	if (ret)							\
++		return ret;						\
++	ts->algo->_name = val;						\
++	return count;							\
++}									\
++static DEVICE_ATTR_RW(_name)
++
++#define HX_ALGO_ATTR_U16_RW(_name)					\
++static ssize_t _name##_show(struct device *dev,				\
++			    struct device_attribute *attr, char *buf)	\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	return sysfs_emit(buf, "%u\n", (unsigned)ts->algo->_name);	\
++}									\
++static ssize_t _name##_store(struct device *dev,			\
++			     struct device_attribute *attr,		\
++			     const char *buf, size_t count)		\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	u16 val;							\
++	int ret = kstrtou16(buf, 0, &val);				\
++	if (ret)							\
++		return ret;						\
++	ts->algo->_name = val;						\
++	return count;							\
++}									\
++static DEVICE_ATTR_RW(_name)
++
++#define HX_ALGO_ATTR_U8_RW(_name)					\
++static ssize_t _name##_show(struct device *dev,				\
++			    struct device_attribute *attr, char *buf)	\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	return sysfs_emit(buf, "%u\n", (unsigned)ts->algo->_name);	\
++}									\
++static ssize_t _name##_store(struct device *dev,			\
++			     struct device_attribute *attr,		\
++			     const char *buf, size_t count)		\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	u8 val;							\
++	int ret = kstrtou8(buf, 0, &val);				\
++	if (ret)							\
++		return ret;						\
++	ts->algo->_name = val;						\
++	return count;							\
++}									\
++static DEVICE_ATTR_RW(_name)
++
++#define HX_ALGO_ATTR_S32_RW(_name)					\
++static ssize_t _name##_show(struct device *dev,				\
++			    struct device_attribute *attr, char *buf)	\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	return sysfs_emit(buf, "%d\n", ts->algo->_name);		\
++}									\
++static ssize_t _name##_store(struct device *dev,			\
++			     struct device_attribute *attr,		\
++			     const char *buf, size_t count)		\
++{									\
++	struct himax_ts_data *ts = dev_get_drvdata(dev);		\
++	s32 val;							\
++	int ret = kstrtos32(buf, 0, &val);				\
++	if (ret)							\
++		return ret;						\
++	ts->algo->_name = val;						\
++	return count;							\
++}									\
++static DEVICE_ATTR_RW(_name)
++
++/* Preprocessing */
++HX_ALGO_ATTR_BOOL_RW(cmf_enabled);
++HX_ALGO_ATTR_S16_RW(cmf_exclusion);
++HX_ALGO_ATTR_S16_RW(cmf_max_correction);
++HX_ALGO_ATTR_BOOL_RW(iir_enabled);
++HX_ALGO_ATTR_U16_RW(iir_decay_weight);
++HX_ALGO_ATTR_U16_RW(iir_decay_step);
++HX_ALGO_ATTR_S16_RW(iir_noise_floor);
++HX_ALGO_ATTR_S16_RW(iir_gate_floor);
++HX_ALGO_ATTR_U8_RW(iir_gate_ratio_q8);
++/* Detection */
++HX_ALGO_ATTR_S16_RW(macro_threshold);
++HX_ALGO_ATTR_S16_RW(peak_threshold);
++HX_ALGO_ATTR_BOOL_RW(palm_enabled);
++HX_ALGO_ATTR_U8_RW(palm_area_threshold);
++HX_ALGO_ATTR_S32_RW(palm_signal_threshold);
++HX_ALGO_ATTR_S16_RW(palm_density_low);
++/* Pressure / touch-major reporting */
++HX_ALGO_ATTR_BOOL_RW(pressure_enabled);
++/* Edge compensation */
++HX_ALGO_ATTR_BOOL_RW(edge_comp_enabled);
++HX_ALGO_ATTR_S16_RW(edge_boost_pct);
++HX_ALGO_ATTR_S16_RW(edge_push_q8);
++HX_ALGO_ATTR_S16_RW(edge_blend_q8);
++/* Tracking */
++HX_ALGO_ATTR_S32_RW(track_dist2_max);
++HX_ALGO_ATTR_U8_RW(track_lost_frames);
++HX_ALGO_ATTR_U8_RW(debounce_base);
++HX_ALGO_ATTR_BOOL_RW(track_smoothing);
++HX_ALGO_ATTR_BOOL_RW(track_active_guard);
++HX_ALGO_ATTR_U8_RW(track_start_debounce);
++HX_ALGO_ATTR_S32_RW(track_jump_dist2);
++
++static struct attribute *hx_algo_attrs[] = {
++	&dev_attr_cmf_enabled.attr,
++	&dev_attr_cmf_exclusion.attr,
++	&dev_attr_cmf_max_correction.attr,
++	&dev_attr_iir_enabled.attr,
++	&dev_attr_iir_decay_weight.attr,
++	&dev_attr_iir_decay_step.attr,
++	&dev_attr_iir_noise_floor.attr,
++	&dev_attr_iir_gate_floor.attr,
++	&dev_attr_iir_gate_ratio_q8.attr,
++	&dev_attr_macro_threshold.attr,
++	&dev_attr_peak_threshold.attr,
++	&dev_attr_palm_enabled.attr,
++	&dev_attr_palm_area_threshold.attr,
++	&dev_attr_palm_signal_threshold.attr,
++	&dev_attr_palm_density_low.attr,
++	&dev_attr_pressure_enabled.attr,
++	&dev_attr_edge_comp_enabled.attr,
++	&dev_attr_edge_boost_pct.attr,
++	&dev_attr_edge_push_q8.attr,
++	&dev_attr_edge_blend_q8.attr,
++	&dev_attr_track_dist2_max.attr,
++	&dev_attr_track_lost_frames.attr,
++	&dev_attr_debounce_base.attr,
++	&dev_attr_track_smoothing.attr,
++	&dev_attr_track_active_guard.attr,
++	&dev_attr_track_start_debounce.attr,
++	&dev_attr_track_jump_dist2.attr,
++	NULL,
++};
++
++static const struct attribute_group hx_algo_attr_group = {
++	.name = "algo",
++	.attrs = hx_algo_attrs,
++};
++
++static const struct drm_panel_follower_funcs himax_panel_follower_funcs = {
++	.panel_prepared = himax_panel_prepared,
++	.panel_unpreparing = himax_panel_unpreparing,
++	.panel_enabled = himax_panel_enabled,
++	.panel_disabling = himax_panel_disabling,
++};
++
++/* -------------------------------------------------------------------------- */
++/* 中断处理 */
++
++static int hx83121a_gaokun_read_event_stack(struct himax_ts_data *ts)
++{
++	u32 i;
++	int ret;
++	const u32 max_trunk_sz = ts->spi_xfer_max_sz - HIMAX_BUS_R_HLEN;
++	u8 *buf = ts->event_buf;
++
++	memset(ts->event_buf, 0x00, ts->event_buf_sz);
++	size_t length = HIMAX_HX83121A_FULL_STACK_SZ; /* FIXME: use actual size. */
++
++	for (i = 0; i < length; i += max_trunk_sz) {
++		ret = himax_spi_read(ts, HIMAX_AHB_ADDR_EVENT_STACK, buf + i,
++				 min(length - i, max_trunk_sz));
++		if (ret) {
++			dev_err(ts->dev, "%s: read event stack error!\n", __func__);
++			return ret;
++		}
++	}
++
++	return 0;
++}
++
++
++static void himax_report_tracked_state(struct himax_ts_data *ts, bool report_on)
++{
++	int i;
++
++	if (!ts->algo || !ts->input_dev)
++		return;
++
++	for (i = 0; i < HIMAX_MAX_TOUCH; i++) {
++		bool on = report_on && ts->algo->tracks[i].active &&
++			  ts->algo->tracks[i].debounce == 0;
++
++		input_mt_slot(ts->input_dev, i);
++		input_mt_report_slot_state(ts->input_dev, MT_TOOL_FINGER, on);
++		if (!on)
++			continue;
++
++		touchscreen_report_pos(ts->input_dev, &ts->props,
++				       ts->algo->tracks[i].x, ts->algo->tracks[i].y, true);
++		if (!disable_pressure) {
++			if (ts->algo->pressure_enabled) {
++				input_report_abs(ts->input_dev, ABS_MT_TOUCH_MAJOR,
++						 min_t(s32, int_sqrt(ts->algo->tracks[i].signal_sum >> 4) * 4, 255));
++				input_report_abs(ts->input_dev, ABS_MT_PRESSURE,
++						 clamp_t(s32, ts->algo->tracks[i].signal_sum >> 2, 0, 4095));
++			} else {
++				input_report_abs(ts->input_dev, ABS_MT_TOUCH_MAJOR, 1);
++				input_report_abs(ts->input_dev, ABS_MT_PRESSURE, 4095);
++			}
++		}
++	}
++
++	/*
++	 * Also emit single-touch pointer emulation so compositors that still
++	 * key parts of their touchscreen handling off ABS_X/ABS_Y or BTN_TOUCH
++	 * observe a coherent state across suspend/resume.
++	 */
++	input_mt_report_pointer_emulation(ts->input_dev, true);
++	input_mt_sync_frame(ts->input_dev);
++	input_sync(ts->input_dev);
++}
++
++/*
++ * Run the touch algorithm over the frame currently sitting in ts->event_buf
++ * and report the result to the input layer.  The caller must hold op_lock and
++ * must have read a frame into ts->event_buf already.
++ *
++ * Shared between the interrupt thread and the idle poll so both see the same
++ * debounce state.
++ */
++static int himax_process_frame(struct himax_ts_data *ts)
++{
++	struct hx_algo *algo = ts->algo;
++	struct input_mt_pos pos[HIMAX_MAX_TOUCH];
++	int stable_cnt;
++	int cnt;
++	bool report_on = true;
++
++	hx_preprocess_frame(algo, (u16 *)(ts->event_buf + OFST));
++	hx_detect_macro_zones(algo);
++	hx_reject_palms(algo);
++	hx_detect_peaks(algo);
++	hx_expand_and_resolve(algo, pos, &cnt);
++	hx_track_contacts(algo, pos, cnt);
++	stable_cnt = hx_count_stable_tracks(algo);
++
++	if (stable_cnt > 0 && !algo->touch_active) {
++		algo->touch_start_frames++;
++		if (algo->touch_start_frames < algo->track_start_debounce)
++			report_on = false;
++		else
++			algo->touch_active = true;
++	} else if (stable_cnt == 0) {
++		algo->touch_start_frames = 0;
++		algo->touch_active = false;
++	}
++
++	/* 这里报告给系统的坐标数据可以通过 evtest 查看 */
++	himax_report_tracked_state(ts, report_on);
++
++	return stable_cnt;
++}
++
++static unsigned long himax_idle_period_jiffies(void)
++{
++	unsigned int ms = idle_poll_ms < HIMAX_AFE_IDLE_POLL_MIN_MS ?
++			  HIMAX_AFE_IDLE_POLL_MIN_MS : idle_poll_ms;
++
++	return msecs_to_jiffies(ms);
++}
++
++/*
++ * Idle sampling.  Process context, so op_lock (and the interrupt quiesce inside
++ * it) may be taken.
++ *
++ * The frame is *not* read here on purpose: reading the event stack outside an
++ * interrupt has no relation to the IC's frame boundary, and the resulting torn
++ * frames look like contacts to the algorithm (measured: the policy oscillated
++ * mask -> false contact -> unmask every ~2 s).  Instead, let exactly one
++ * interrupt through and decide in the interrupt path, where the read is framed
++ * by the IC itself.
++ */
++static void himax_idle_probe_work(struct work_struct *work)
++{
++	struct himax_ts_data *ts = container_of(to_delayed_work(work),
++						struct himax_ts_data,
++						idle_probe_work);
++
++	himax_lock(ts);
++	if (ts->shutting_down || !ts->panel_enabled || !ts->idle_active) {
++		ts->idle_active = false;
++		ts->idle_sampling = false;
++		himax_unlock(ts);
++		return;
++	}
++
++	ts->idle_sampling = true;
++	himax_int_enable(ts, true);
++	himax_unlock(ts);
++}
++
++/*
++ * Enter idle: mask the interrupt and let one frame through every
++ * idle_poll_ms.  Called from the threaded handler with op_lock already held,
++ * hence disable_irq_nosync() (via himax_int_enable) and no synchronize_irq().
++ */
++static void himax_idle_enter(struct himax_ts_data *ts)
++{
++	ts->idle_active = true;
++	ts->idle_sampling = false;
++	ts->idle_frames = 0;
++	himax_int_enable(ts, false);
++	schedule_delayed_work(&ts->idle_probe_work,
++			      himax_idle_period_jiffies());
++	dev_info(ts->dev, "idle: one frame every %ums after %u contact-free frames\n",
++		 idle_poll_ms, idle_enter_frames);
++}
++
++/*
++ * Opt-in idle policy, disabled by default (idle_enter_frames = 0).
++ *
++ * Measured on hardware (r3 investigation): masking the interrupt does *not*
++ * stop the IC from scanning, so frames stay live and a poll can see a coming
++ * touch; a plain enable_irq() then restores the interrupt stream with no storm
++ * and no chip re-initialisation.  Putting the IC itself to sleep (AFE cmd
++ * 0x0a) is possible and does stop the stream -- and 0x0e/0x00 starts it again
++ * -- but then no frame is available to poll, so a host-side wake cannot detect
++ * the touch that should end the idle state.  The policy therefore stays purely
++ * host side:
++ *
++ *   1. after N contact-free frames, mask the interrupt and poll one frame
++ *      every idle_poll_ms from a work item,
++ *   2. the IC keeps scanning, so the poll sees the first contact itself,
++ *   3. on contact, re-enable the interrupt and stop polling.
++ *
++ * Cost: first-touch latency ~= poll period (no re-init), idle CPU ~= the
++ * per-frame algorithm cost scaled by poll_rate/120Hz, and idle interrupt count
++ * exactly zero.  The IC's own scan power is not reduced.
++ */
++static void himax_idle_policy(struct himax_ts_data *ts, int stable_cnt)
++{
++	if (!idle_enter_frames || ts->idle_active || !ts->panel_enabled)
++		return;
++
++	/*
++	 * Reset on a *reported* contact only.  A single frame that momentarily
++	 * yields a stable track (noise) must not restart a 60 s timer, otherwise
++	 * the threshold is never reached on this panel: measured with a raw
++	 * stable_cnt>0 reset, 7200 frames never elapsed even after 111 s.
++	 */
++	if (stable_cnt > 0 && ts->algo->touch_active) {
++		ts->idle_frames = 0;
++		return;
++	}
++
++	if (++ts->idle_frames < idle_enter_frames)
++		return;
++
++	himax_idle_enter(ts);
++}
++
++static irqreturn_t himax_ts_thread(int irq, void *data)
++{
++	struct himax_ts_data *ts = data;
++	struct hx_algo *algo = ts->algo;
++	int stable_cnt;
++	irqreturn_t irq_ret = IRQ_HANDLED;
++
++	mutex_lock(&ts->op_lock);
++	if (!algo) {
++		irq_ret = IRQ_NONE;
++		goto out_unlock;
++	}
++
++	if (hx83121a_gaokun_read_event_stack(ts)) {
++		dev_err(ts->dev, "failed to get touch data!\n");
++		himax_mcu_ic_reset(ts, true);
++		irq_ret = IRQ_NONE;
++		goto out_unlock;
++	}
++
++	stable_cnt = himax_process_frame(ts);
++
++	if (ts->idle_sampling) {
++		ts->idle_sampling = false;
++		if (algo->touch_active) {
++			ts->idle_active = false;
++			dev_info(ts->dev, "idle exit: touch after %ums sampling\n",
++				 idle_poll_ms);
++		} else {
++			himax_int_enable(ts, false);
++			schedule_delayed_work(&ts->idle_probe_work,
++					      himax_idle_period_jiffies());
++		}
++	} else {
++		himax_idle_policy(ts, stable_cnt);
++	}
++
++	/* Not final results, touchscreen_report_pos will handle this (x-y swap, y invert) */
++	for (int i = 0; i < HIMAX_MAX_TOUCH; ++i) {
++		if (!(algo->tracks[i].active && algo->tracks[i].debounce == 0))
++			continue;
++		dev_dbg(ts->dev, "slot %d x-y: %d, %d\n", i,
++			algo->tracks[i].x, algo->tracks[i].y);
++	}
++
++out_unlock:
++	mutex_unlock(&ts->op_lock);
++	return irq_ret;
++}
++
++static int himax_mcu_assign_sorting_mode(struct himax_ts_data *ts, u8 *tmp_data_in)
++{
++	int ret;
++	u8 rdata[4];
++	u32 retry_cnt;
++	const u32 retry_limit = 3;
++
++	for (retry_cnt = 0; retry_cnt < retry_limit; retry_cnt++) {
++		ret = himax_mcu_register_write(ts, HIMAX_DSRAM_ADDR_SORTING_MODE_EN,
++					       tmp_data_in, HIMAX_REG_SZ);
++		if (ret < 0) {
++			dev_err(ts->dev, "%s: write sorting mode fail\n", __func__);
++			return ret;
++		}
++		usleep_range(1000, 1100);
++		ret = himax_mcu_register_read(ts, HIMAX_DSRAM_ADDR_SORTING_MODE_EN,
++					      rdata, HIMAX_REG_SZ);
++		if (ret < 0) {
++			dev_err(ts->dev, "%s: read sorting mode fail\n", __func__);
++			return ret;
++		}
++
++		if (!memcmp(tmp_data_in, rdata, HIMAX_REG_SZ))
++			return 0;
++	}
++	dev_err(ts->dev, "%s: fail to write sorting mode\n", __func__);
++
++	return -EINVAL;
++}
++
++/*
++ * Tell FW not to reload data from flash. It needs to be
++ * set before FW start running.
++ */
++static int himax_disable_fw_reload(struct himax_ts_data *ts)
++{
++	union himax_dword_data data = {
++		/*
++		 * HIMAX_DSRAM_ADDR_FLASH_RELOAD: 0x10007f00
++		 * 0x10007f00 <= 0x9aa9, let FW know there's no flash
++		 *            <= 0x5aa5, there has flash, but not reload
++		 *            <= 0x0000, there has flash, and reload
++		 */
++		.dword = cpu_to_le32(0x5aa5) // TODO: handle it for zf
++	};
++
++	return himax_mcu_register_write(ts, HIMAX_DSRAM_ADDR_FLASH_RELOAD, data.byte, 4);
++}
++
++static int himax_mcu_power_on_init(struct himax_ts_data *ts)
++{
++	int ret;
++	u32 retry_cnt;
++	const u32 retry_limit = 30;
++	union himax_dword_data data;
++
++	data.dword = cpu_to_le32(HIMAX_DATA_CLEAR);
++	/* Initial sorting mode password to normal mode */
++	ret = himax_mcu_assign_sorting_mode(ts, data.byte); // 不必要的步骤对于 gaokun3
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: assign sorting mode fail\n", __func__);
++		return ret;
++	}
++
++	/* N frame initial */ // 不必要的步骤对于 gaokun3
++	/* reset N frame back to default value 1 for normal mode */
++	data.dword = cpu_to_le32(1);
++	ret = himax_mcu_register_write(ts, HIMAX_DSRAM_ADDR_SET_NFRAME, data.byte, 4);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: set N frame fail\n", __func__);
++		return ret;
++	}
++
++	/* Initial FW reload status */ // 必要的步骤
++	data.dword = cpu_to_le32(HIMAX_DATA_CLEAR);
++	ret = himax_mcu_register_write(ts, HIMAX_DSRAM_ADDR_2ND_FLASH_RELOAD, data.byte, 4);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: initial FW reload status fail\n", __func__);
++		return ret;
++	}
++
++	ret = himax_sense_on(ts, false); // 必要的步骤
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: sense on fail\n", __func__);
++		return ret;
++	}
++
++	dev_info(ts->dev, "%s: waiting for FW reload data\n", __func__);
++	for (retry_cnt = 0; retry_cnt < retry_limit; retry_cnt++) {
++		ret = himax_mcu_register_read(ts, HIMAX_DSRAM_ADDR_2ND_FLASH_RELOAD, data.byte, 4);
++		if (ret < 0) {
++			dev_err(ts->dev, "%s: read FW reload status fail\n", __func__);
++			return ret;
++		}
++
++		// use all 4 bytes to compare
++		if (le32_to_cpu(data.dword) == HIMAX_DSRAM_DATA_FW_RELOAD_DONE) {
++			dev_info(ts->dev, "%s: FW reload done\n", __func__);
++			break;
++		}
++		dev_info(ts->dev, "%s: wait FW reload %u times\n", __func__, retry_cnt + 1);
++
++		usleep_range(10000, 11000);
++	}
++
++	if (retry_cnt == retry_limit) {
++		dev_err(ts->dev, "%s: FW reload fail!\n", __func__);
++		return -EINVAL;
++	}
++
++	/* RawOut select for this panel configuration. */
++	data.dword = cpu_to_le32(0xf6);
++	ret = himax_mcu_register_write(ts, HIMAX_HX83121A_DSRAM_ADDR_RAW_OUT_SEL, data.byte, 4);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: set RawOut select fail\n", __func__);
++		return ret;
++	}
++
++	/* Same queue initialisation the Windows runtime performs after chip init. */
++	ret = himax_hx83121a_afe_reset_queue(ts);
++	if (ret < 0)
++		dev_warn(ts->dev, "%s: AFE command queue left uninitialised\n",
++			 __func__);
++
++	return 0;
++}
++
++static int himax_mcu_check_crc(struct himax_ts_data *ts, u32 start_addr,
++			       int reload_length, u32 *crc_result)
++{
++	int ret;
++	int length = reload_length / HIMAX_REG_SZ;
++	u32 retry_cnt;
++	const u32 retry_limit = 100;
++	union himax_dword_data data, addr;
++
++	addr.dword = cpu_to_le32(start_addr);
++	ret = himax_mcu_register_write(ts, HIMAX_REG_ADDR_RELOAD_ADDR_FROM, addr.byte, 4);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: write reload start address fail\n", __func__);
++		return ret;
++	}
++
++	data.word[1] = cpu_to_le16(HIMAX_REG_DATA_RELOAD_PASSWORD);
++	data.word[0] = cpu_to_le16(length);
++	ret = himax_mcu_register_write(ts, HIMAX_REG_ADDR_RELOAD_ADDR_CMD_BEAT, data.byte, 4);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: write reload length and password fail!\n", __func__);
++		return ret;
++	}
++
++	ret = himax_mcu_register_read(ts, HIMAX_REG_ADDR_RELOAD_ADDR_CMD_BEAT, data.byte, 4);
++	if (ret < 0) {
++		dev_err(ts->dev, "%s: read reload length and password fail!\n", __func__);
++		return ret;
++	}
++
++	if (le16_to_cpu(data.word[0]) != length) {
++		dev_err(ts->dev, "%s: length verify failed!\n", __func__);
++		return -EINVAL;
++	}
++
++	for (retry_cnt = 0; retry_cnt < retry_limit; retry_cnt++) {
++		ret = himax_mcu_register_read(ts, HIMAX_REG_ADDR_RELOAD_STATUS, data.byte, 4);
++		if (ret < 0) {
++			dev_err(ts->dev, "%s: read reload status fail!\n", __func__);
++			return ret;
++		}
++
++		data.dword = le32_to_cpu(data.dword);
++		if ((data.byte[0] & HIMAX_REG_DATA_RELOAD_DONE) != HIMAX_REG_DATA_RELOAD_DONE) {
++			ret = himax_mcu_register_read(ts, HIMAX_REG_ADDR_RELOAD_CRC32_RESULT,
++						      data.byte, HIMAX_REG_SZ);
++			if (ret < 0) {
++				dev_err(ts->dev, "%s: read crc32 result fail!\n", __func__);
++				return ret;
++			}
++			*crc_result = le32_to_cpu(data.dword);
++			return 0;
++		}
++
++		dev_info(ts->dev, "%s: Waiting for HW ready!\n", __func__);
++		usleep_range(1000, 1100);
++	}
++
++	dev_err(ts->dev, "%s: read FW status fail\n", __func__);
++	return -EINVAL;
++}
++
++/* -------------------------------------------------------------------------- */
++static int himax_spi_probe(struct spi_device *spi)
++{
++	int ret;
++	struct himax_ts_data *ts;
++
++	ts = devm_kzalloc(&spi->dev, sizeof(struct himax_ts_data), GFP_KERNEL);
++	if (!ts)
++		return -ENOMEM;
++
++	ts->dev = &spi->dev;
++
++	ts->gpiod_rst = devm_gpiod_get_optional(ts->dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(ts->gpiod_rst)) {
++		dev_err(ts->dev, "%s: gpio-rst value is not valid\n", __func__);
++		return -EIO;
++	}
++
++	spi->bits_per_word = 8;
++	spi->mode = SPI_MODE_3;
++	spi->cs_setup.value = HIMAX_SPI_CS_SETUP_TIME;
++
++	ts->spi = spi;
++	ts->spi_xfer_max_sz = HIMAX_HX83121A_FULL_STACK_SZ;
++	ts->xfer_buf_sz = ts->spi_xfer_max_sz;
++	ts->event_buf_sz = HIMAX_HX83121A_FULL_STACK_SZ;
++	ts->xfer_buf = devm_kzalloc(ts->dev, ts->xfer_buf_sz, GFP_KERNEL);
++	if (!ts->xfer_buf)
++		return -ENOMEM;
++
++	ts->event_buf = devm_kzalloc(ts->dev, ts->event_buf_sz, GFP_KERNEL);
++	if (!ts->event_buf)
++		return -ENOMEM;
++
++	ts->algo = devm_kzalloc(ts->dev, sizeof(*ts->algo), GFP_KERNEL);
++	if (!ts->algo)
++		return -ENOMEM;
++	hx_algo_init_defaults(ts->algo);
++
++	spin_lock_init(&ts->irq_lock);
++	mutex_init(&ts->op_lock);
++	INIT_DELAYED_WORK(&ts->panel_reinit_work, himax_panel_reinit_work);
++	INIT_DELAYED_WORK(&ts->idle_probe_work, himax_idle_probe_work);
++	dev_set_drvdata(&spi->dev, ts);
++	spi_set_drvdata(spi, ts);
++
++	ret = himax_input_dev_config(ts);
++	if (ret) {
++		dev_err(ts->dev, "input device set failed\n");
++		return ret;
++	}
++
++	ret = devm_request_threaded_irq(ts->dev, ts->spi->irq, NULL,
++					himax_ts_thread,
++					IRQF_ONESHOT | IRQF_NO_AUTOEN,
++					"himax-spi-ts", ts);
++	if (ret) {
++		dev_err(ts->dev, "request irq failed. ret=%d\n", ret);
++		return ret;
++	}
++
++	ret = sysfs_create_files(&ts->dev->kobj, himax_diag_attrs);
++	if (ret) {
++		dev_err(ts->dev, "failed to create diagnostic sysfs attributes\n");
++		return ret;
++	}
++
++	ret = devm_device_add_group(ts->dev, &hx_algo_attr_group);
++	if (ret) {
++		dev_err(ts->dev, "failed to create algo sysfs group\n");
++		sysfs_remove_files(&ts->dev->kobj, himax_diag_attrs);
++		return ret;
++	}
++
++	ts->panel_follower.funcs = &himax_panel_follower_funcs;
++	ret = devm_drm_panel_add_follower(ts->dev, &ts->panel_follower);
++	if (ret) {
++		sysfs_remove_files(&ts->dev->kobj, himax_diag_attrs);
++		return dev_err_probe(ts->dev, ret,
++				     "failed to register panel follower\n");
++	}
++
++	return 0;
++}
++
++static void himax_spi_remove(struct spi_device *spi)
++{
++	struct himax_ts_data *ts = spi_get_drvdata(spi);
++
++	cancel_delayed_work_sync(&ts->panel_reinit_work);
++	cancel_delayed_work_sync(&ts->idle_probe_work);
++
++	himax_lock(ts);
++	ts->shutting_down = true;
++	ts->panel_enabled = false;
++	ts->panel_prepared = false;
++	ts->idle_active = false;
++	ts->idle_sampling = false;
++	sysfs_remove_files(&ts->dev->kobj, himax_diag_attrs);
++	himax_power_down(ts);
++	himax_unlock(ts);
++}
++
++static const struct spi_device_id himax_spi_ids[] = {
++	{ .name = "hx83121a-ts" },
++	{ .name = "hx83121a" },
++	{ },
++};
++MODULE_DEVICE_TABLE(spi, himax_spi_ids);
++
++static const struct of_device_id himax_spi_of_match[] = {
++	{ .compatible = "himax,hx83121a-ts" },
++	{ .compatible = "himax,hx83121a" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, himax_spi_of_match);
++
++static struct spi_driver himax_spi_driver = {
++	.driver = {
++		.name = "himax-spi",
++		.of_match_table = himax_spi_of_match,
++	},
++	.probe = himax_spi_probe,
++	.remove = himax_spi_remove,
++	.id_table = himax_spi_ids,
++};
++module_spi_driver(himax_spi_driver);
++
++MODULE_LICENSE("GPL");
++MODULE_AUTHOR("Pengyu Luo <mitltlatltl@gmail.com>");
++MODULE_DESCRIPTION("Himax HX83121A SPI touchscreen driver");
+diff --git a/drivers/input/touchscreen/hx-algo.c b/drivers/input/touchscreen/hx-algo.c
+new file mode 100644
+index 000000000..74cd7ab7e
+--- /dev/null
++++ b/drivers/input/touchscreen/hx-algo.c
+@@ -0,0 +1,1133 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Himax HX83121A touch algorithm implementation.
++ *
++ * This file contains the pure signal-processing pipeline:
++ *   Phase 1: preprocessing  (baseline subtraction, CMF, IIR)
++ *   Phase 2: touch solving  (macro-zone BFS, palm rejection, peak detection)
++ *   Phase 3: tracking       (greedy distance-matching)
++ *
++ * No SPI, no IRQ, no input_dev — all driver glue lives in himax-spi-core.c.
++ */
++
++#include <linux/kernel.h>
++#include <linux/limits.h>
++#include <linux/math64.h>
++#include <linux/string.h>
++
++#include "hx-algo.h"
++
++/* Raw baseline value output by the firmware when no touch is present. */
++#define HX_BASELINE  0x7ffe
++
++/*
++ * Default tracking constants — exposed through hx_algo fields so they can
++ * be overridden at runtime via sysfs without reloading the module.
++ */
++#define HIMAX_TRACK_MATCH_DIST2   (420 * 420)
++#define HIMAX_TRACK_LOST_FRAMES   3
++#define HIMAX_NEW_TOUCH_DEBOUNCE  2
++
++/* ======================================================================== */
++/* Initialisation                                                            */
++/* ======================================================================== */
++
++void hx_algo_init_defaults(struct hx_algo *algo)
++{
++	algo->cmf_enabled        = true;
++	algo->cmf_exclusion      = 250;
++	algo->cmf_max_correction = 500;
++	algo->iir_enabled        = true;
++	algo->iir_decay_weight   = 200;
++	algo->iir_decay_step     = 80;
++	algo->iir_noise_floor    = 5;
++	algo->iir_gate_floor     = 200;
++	algo->iir_gate_ratio_q8  = 26;
++	algo->macro_threshold    = 800;
++	algo->peak_threshold     = 800;
++	algo->palm_enabled       = true;
++	algo->palm_area_threshold    = 50;
++	algo->palm_signal_threshold  = 80000;
++	algo->palm_density_low       = 400;
++	algo->pressure_enabled   = false;
++	algo->edge_comp_enabled = true;
++	algo->edge_boost_pct   = 50;   /* 50% signal boost on border pixels  */
++	algo->edge_push_q8     = 128;  /* push up to 0.5 grid cells outward  */
++	algo->edge_blend_q8    = 512;  /* blend over 2 grid cells from edge  */
++	algo->track_dist2_max   = HIMAX_TRACK_MATCH_DIST2;
++	algo->track_lost_frames = HIMAX_TRACK_LOST_FRAMES;
++	algo->debounce_base     = HIMAX_NEW_TOUCH_DEBOUNCE;
++	algo->track_smoothing   = true;
++	algo->track_active_guard   = true;
++	algo->track_start_debounce = 2;
++	algo->track_jump_dist2     = 0;  /* disabled by default */
++}
++
++/* ======================================================================== */
++/* Phase 1A — baseline subtraction                                          */
++/* ======================================================================== */
++
++static void hx_prepare_frame_baseline(struct hx_algo *algo, const u16 *raw)
++{
++	int r, c;
++
++	for (r = 0; r < HX_ROWS; r++) {
++		for (c = 0; c < HX_COLS; c++) {
++			int idx = r * HX_COLS + c;
++			s32 sample = (s32)le16_to_cpup(raw + idx) - HX_BASELINE;
++
++			algo->frame[r][c] = clamp_t(s32, sample, SHRT_MIN, SHRT_MAX);
++		}
++	}
++
++	/* pixel [0][0] is always invalid on this panel layout */
++	algo->frame[0][0] = 0;
++}
++
++/* ======================================================================== */
++/* Phase 1A½ — edge signal boost                                            */
++/*                                                                           */
++/* Compensate reduced capacitive sensitivity at sensor borders by scaling   */
++/* border pixels upward.  Row 0/last and col 0/last get the full boost;    */
++/* row 1/last-1 and col 1/last-1 get half.  Corner pixels (on two borders) */
++/* are boosted once from each axis (multiplicative).                         */
++/* ======================================================================== */
++
++static void hx_edge_boost(struct hx_algo *algo)
++{
++	int r, c;
++	s32 pct = algo->edge_boost_pct;
++	s32 half_pct = pct / 2;
++
++	if (!algo->edge_comp_enabled || pct <= 0)
++		return;
++
++	/* Boost border rows: row 0 and row HX_ROWS-1 (full), row 1 and HX_ROWS-2 (half) */
++	for (c = 0; c < HX_COLS; c++) {
++		s32 v;
++
++		/* Top edge */
++		v = algo->frame[0][c];
++		if (v > 0)
++			algo->frame[0][c] = clamp_t(s32, v + v * pct / 100, 0, SHRT_MAX);
++		v = algo->frame[1][c];
++		if (v > 0)
++			algo->frame[1][c] = clamp_t(s32, v + v * half_pct / 100, 0, SHRT_MAX);
++
++		/* Bottom edge */
++		v = algo->frame[HX_ROWS - 1][c];
++		if (v > 0)
++			algo->frame[HX_ROWS - 1][c] = clamp_t(s32, v + v * pct / 100, 0, SHRT_MAX);
++		v = algo->frame[HX_ROWS - 2][c];
++		if (v > 0)
++			algo->frame[HX_ROWS - 2][c] = clamp_t(s32, v + v * half_pct / 100, 0, SHRT_MAX);
++	}
++
++	/* Boost border columns: col 0 and col HX_COLS-1 (full), col 1 and HX_COLS-2 (half) */
++	for (r = 0; r < HX_ROWS; r++) {
++		s32 v;
++
++		/* Left edge */
++		v = algo->frame[r][0];
++		if (v > 0)
++			algo->frame[r][0] = clamp_t(s32, v + v * pct / 100, 0, SHRT_MAX);
++		v = algo->frame[r][1];
++		if (v > 0)
++			algo->frame[r][1] = clamp_t(s32, v + v * half_pct / 100, 0, SHRT_MAX);
++
++		/* Right edge */
++		v = algo->frame[r][HX_COLS - 1];
++		if (v > 0)
++			algo->frame[r][HX_COLS - 1] = clamp_t(s32, v + v * pct / 100, 0, SHRT_MAX);
++		v = algo->frame[r][HX_COLS - 2];
++		if (v > 0)
++			algo->frame[r][HX_COLS - 2] = clamp_t(s32, v + v * half_pct / 100, 0, SHRT_MAX);
++	}
++}
++
++/* ======================================================================== */
++/* Phase 1B — CMF (Common Mode Filter)                                      */
++/*                                                                           */
++/* Removes charger-induced common-mode noise by subtracting per-row and     */
++/* per-column offsets computed from "quiet" pixels (|val| < exclusion).     */
++/* DualDim mode: rows first, then columns.                                   */
++/* ======================================================================== */
++
++static void hx_apply_cmf(struct hx_algo *algo)
++{
++	int r, c;
++
++	/* Row pass */
++	for (r = 0; r < HX_ROWS; r++) {
++		s32 sum = 0, count = 0, offset;
++
++		for (c = 0; c < HX_COLS; c++) {
++			s16 v = algo->frame[r][c];
++
++			if (abs((int)v) < algo->cmf_exclusion) {
++				sum += v;
++				count++;
++			}
++		}
++		if (!count)
++			continue;
++
++		offset = clamp_t(s32, sum / count,
++				 -algo->cmf_max_correction,
++				  algo->cmf_max_correction);
++		for (c = 0; c < HX_COLS; c++) {
++			s32 corrected = (s32)algo->frame[r][c] - offset;
++
++			algo->frame[r][c] = clamp_t(s32, corrected, SHRT_MIN, SHRT_MAX);
++		}
++	}
++
++	/* Column pass */
++	for (c = 0; c < HX_COLS; c++) {
++		s32 sum = 0, count = 0, offset;
++
++		for (r = 0; r < HX_ROWS; r++) {
++			s16 v = algo->frame[r][c];
++
++			if (abs((int)v) < algo->cmf_exclusion) {
++				sum += v;
++				count++;
++			}
++		}
++		if (!count)
++			continue;
++
++		offset = clamp_t(s32, sum / count,
++				 -algo->cmf_max_correction,
++				  algo->cmf_max_correction);
++		for (r = 0; r < HX_ROWS; r++) {
++			s32 corrected = (s32)algo->frame[r][c] - offset;
++
++			algo->frame[r][c] = clamp_t(s32, corrected, SHRT_MIN, SHRT_MAX);
++		}
++	}
++}
++
++/* ======================================================================== */
++/* Phase 1C — GridIIR temporal filter                                       */
++/*                                                                           */
++/* Per-pixel exponential decay for noise suppression.  Pixels above a       */
++/* dynamic threshold (proportional to the frame maximum) bypass the filter  */
++/* so real touch signals are never attenuated.                               */
++/* ======================================================================== */
++
++static void hx_apply_iir(struct hx_algo *algo)
++{
++	int r, c;
++	s32 frame_max = 0;
++	s32 dyn_threshold;
++	u16 decay_weight, decay_step;
++
++	if (!algo->iir_enabled) {
++		memcpy(algo->iir_history, algo->frame, sizeof(algo->frame));
++		algo->iir_initialized = true;
++		return;
++	}
++
++	if (!algo->iir_initialized) {
++		memcpy(algo->iir_history, algo->frame, sizeof(algo->frame));
++		algo->iir_initialized = true;
++		return;
++	}
++
++	for (r = 0; r < HX_ROWS; r++)
++		for (c = 0; c < HX_COLS; c++)
++			frame_max = max(frame_max, abs((int)algo->frame[r][c]));
++
++	dyn_threshold = max((frame_max * algo->iir_gate_ratio_q8) >> 8,
++			    (s32)algo->iir_gate_floor);
++	decay_weight  = min_t(u16, algo->iir_decay_weight, 256);
++	decay_step    = algo->iir_decay_step;
++
++	for (r = 0; r < HX_ROWS; r++) {
++		for (c = 0; c < HX_COLS; c++) {
++			s32 cur = algo->frame[r][c];
++			s32 output;
++
++			if (cur >= dyn_threshold) {
++				output = cur;
++			} else {
++				s32 hist  = algo->iir_history[r][c];
++				s32 mixed = decay_weight * cur +
++					    (256 - decay_weight) * hist;
++
++				output = mixed >> 8;
++				output = max(0, output - (s32)decay_step);
++				if (output < algo->iir_noise_floor)
++					output = 0;
++			}
++
++			algo->frame[r][c]       = clamp_t(s32, output, SHRT_MIN, SHRT_MAX);
++			algo->iir_history[r][c] = algo->frame[r][c];
++		}
++	}
++}
++
++/* ======================================================================== */
++/* Phase 1 entry point                                                       */
++/* ======================================================================== */
++
++void hx_preprocess_frame(struct hx_algo *algo, const u16 *raw)
++{
++	hx_prepare_frame_baseline(algo, raw);
++
++	if (algo->cmf_enabled)
++		hx_apply_cmf(algo);
++
++	hx_edge_boost(algo);
++
++	hx_apply_iir(algo);
++}
++
++/* ======================================================================== */
++/* Helpers                                                                   */
++/* ======================================================================== */
++
++/* Debug helper — kept for bring-up and signal-quality checks. */
++static void __maybe_unused dump_frame(const struct hx_algo *algo)
++{
++	if (!IS_ENABLED(CONFIG_DYNAMIC_DEBUG))
++		return;
++
++	char buf[1024];
++
++	pr_warn("Frame start\n");
++	for (int i = 0, offset; i < HX_PIXELS; i++) {
++		if (i % HX_COLS == 0) {
++			if (i)
++				pr_info("%s\n", buf);
++			offset = sprintf(buf, "%04x:", i);
++		}
++		offset += sprintf(buf + offset, " %04x",
++				  (u16)max_t(s16, 0,
++					     algo->frame[i / HX_COLS][i % HX_COLS]));
++	}
++}
++
++/*
++ * Clamp-to-zero accessor: returns 0 for out-of-bounds or negative values so
++ * neighbour lookups near the grid edge never need special-casing.
++ */
++static inline s16 hx_frame_at(const struct hx_algo *algo, int r, int c)
++{
++	s16 val;
++
++	if (r < 0 || r >= HX_ROWS || c < 0 || c >= HX_COLS)
++		return 0;
++	val = algo->frame[r][c];
++	return val > 0 ? val : 0;
++}
++
++/* ======================================================================== */
++/* Phase 2A — macro-zone detection (8-connected BFS)                        */
++/* ======================================================================== */
++
++void hx_detect_macro_zones(struct hx_algo *algo)
++{
++	static const int dr[] = {-1, -1, -1, 0, 0, 1, 1, 1};
++	static const int dc[] = {-1,  0,  1, -1, 1, -1, 0, 1};
++	u16 head, tail;
++	int r, c, d;
++
++	memset(algo->visited, 0, sizeof(algo->visited));
++	algo->zone_count = 0;
++
++	for (r = 0; r < HX_ROWS; r++) {
++		for (c = 0; c < HX_COLS; c++) {
++			int idx = r * HX_COLS + c;
++			struct hx_macro_zone *zone;
++
++			if (algo->visited[idx])
++				continue;
++			if (algo->frame[r][c] < algo->macro_threshold)
++				continue;
++			if (algo->zone_count >= HX_MAX_ZONES)
++				return;
++
++			zone = &algo->zones[algo->zone_count];
++			zone->area       = 0;
++			zone->signal_sum = 0;
++			zone->min_r = r;  zone->max_r = r;
++			zone->min_c = c;  zone->max_c = c;
++
++			/* Ring-buffer BFS using the pre-allocated queue. */
++			head = 0;
++			tail = 0;
++			algo->bfs_queue[tail++] = idx;
++			algo->visited[idx] = 1;
++
++			while (head != tail) {
++				int ci = algo->bfs_queue[head++];
++				int cr = ci / HX_COLS;
++				int cc = ci % HX_COLS;
++				s16 sig = algo->frame[cr][cc];
++
++				if (zone->area < HX_ZONE_PX_MAX)
++					zone->pixels[zone->area] = ci;
++				zone->area++;
++				if (sig > 0)
++					zone->signal_sum += sig;
++
++				if (cr < zone->min_r) zone->min_r = cr;
++				if (cr > zone->max_r) zone->max_r = cr;
++				if (cc < zone->min_c) zone->min_c = cc;
++				if (cc > zone->max_c) zone->max_c = cc;
++
++				for (d = 0; d < 8; d++) {
++					int nr = cr + dr[d];
++					int nc = cc + dc[d];
++					int ni;
++
++					if (nr < 0 || nr >= HX_ROWS ||
++					    nc < 0 || nc >= HX_COLS)
++						continue;
++					ni = nr * HX_COLS + nc;
++					if (algo->visited[ni])
++						continue;
++					if (algo->frame[nr][nc] < algo->macro_threshold)
++						continue;
++					algo->visited[ni] = 1;
++					algo->bfs_queue[tail++] = ni;
++				}
++			}
++
++			algo->zone_count++;
++		}
++	}
++}
++
++/* ======================================================================== */
++/* Phase 2B — palm rejection                                                 */
++/*                                                                           */
++/* Four integer-only rules.  Any zone matching a rule is discarded.         */
++/* Rule 1: area >= palm_area_threshold                (large footprint)     */
++/* Rule 2: signal_sum >= palm_signal_threshold         (strong integrated)  */
++/* Rule 3: area >= 20 && density < palm_density_low   (spread low signal)  */
++/* Rule 4: area >= 10 && aspect-ratio >= 4:1           (elongated shape)   */
++/* ======================================================================== */
++
++void hx_reject_palms(struct hx_algo *algo)
++{
++	u8 dst = 0;
++	u8 i;
++
++	if (!algo->palm_enabled)
++		return;
++
++	for (i = 0; i < algo->zone_count; i++) {
++		struct hx_macro_zone *z = &algo->zones[i];
++		u16 bbox_w, bbox_h, max_side, min_side;
++		bool reject = false;
++
++		/* Rule 1 */
++		if (z->area >= algo->palm_area_threshold) {
++			reject = true;
++			goto next;
++		}
++
++		/* Rule 2 */
++		if (z->signal_sum >= algo->palm_signal_threshold) {
++			reject = true;
++			goto next;
++		}
++
++		/* Rule 3: density = signal_sum / area < palm_density_low
++		 *         Rewritten without division: signal_sum < low * area */
++		if (z->area >= 20 &&
++		    z->signal_sum < (s32)algo->palm_density_low * z->area) {
++			reject = true;
++			goto next;
++		}
++
++		/* Rule 4: aspect ratio — fixed-point: max*256 >= 4*min*256 */
++		bbox_w   = z->max_c - z->min_c + 1;
++		bbox_h   = z->max_r - z->min_r + 1;
++		max_side = max(bbox_w, bbox_h);
++		min_side = min(bbox_w, bbox_h);
++		if (z->area >= 10 && min_side > 0 &&
++		    (u32)max_side * 256 >= 1024u * min_side)
++			reject = true;
++
++next:
++		if (!reject) {
++			if (dst != i)
++				algo->zones[dst] = *z;
++			dst++;
++		}
++	}
++
++	algo->zone_count = dst;
++}
++
++/* ======================================================================== */
++/* Phase 2C — peak detection within surviving zones                         */
++/* ======================================================================== */
++
++/*
++ * Asymmetric local-maximum test.
++ *
++ * "Before" neighbours (up + left in scan order) must be strictly less;
++ * "after" neighbours (down + right) may be equal.  This breaks ties on
++ * flat ridges so exactly one peak is produced per finger plateau.
++ */
++static bool hx_is_asymmetric_peak(const struct hx_algo *algo, int r, int c)
++{
++	s16 v = algo->frame[r][c];
++	int dr, dc;
++
++	for (dr = -1; dr <= 1; dr++) {
++		for (dc = -1; dc <= 1; dc++) {
++			int nr, nc;
++			s16 nv;
++			bool after;
++
++			if (dr == 0 && dc == 0)
++				continue;
++			nr = r + dr;
++			nc = c + dc;
++			if (nr < 0 || nr >= HX_ROWS || nc < 0 || nc >= HX_COLS)
++				continue;
++			nv    = algo->frame[nr][nc];
++			after = (dr > 0) || (dr == 0 && dc > 0);
++			if (after) {
++				if (nv > v) return false;
++			} else {
++				if (nv >= v) return false;
++			}
++		}
++	}
++	return true;
++}
++
++/*
++ * Pressure-drift detector.
++ *
++ * A flat palm press produces a nearly-uniform row of elevated pixels with
++ * low cross-row gradient.  Returns true when the peak signal falls in the
++ * drift range [3/8, 3/4] of peak_threshold and the row gradient is low
++ * while the row signal sum is high relative to the peak.
++ */
++static bool hx_detect_pressure_drift(const struct hx_algo *algo, int r, int c)
++{
++	s16 peak_sig  = algo->frame[r][c];
++	s16 limit3_4  = (algo->peak_threshold * 3) >> 2;
++	s16 limit3_8  = (algo->peak_threshold * 3) >> 3;
++	int grad_sum  = 0;
++	int row_sum   = 0;
++	int col;
++
++	if (peak_sig > limit3_4 || peak_sig < limit3_8)
++		return false;
++
++	for (col = 1; col < HX_COLS - 1; col++) {
++		int grad = abs((int)hx_frame_at(algo, r, col + 1) -
++			       (int)hx_frame_at(algo, r, col - 1));
++
++		if (grad > algo->peak_threshold / 3)
++			return false;   /* sharp spike → not drift */
++		grad_sum += grad;
++		if (algo->frame[r][col] > 0)
++			row_sum += algo->frame[r][col];
++	}
++
++	return (row_sum >= peak_sig * 9 / 2) &&
++	       (peak_sig * 6 >= grad_sum);
++}
++
++/*
++ * Insert a peak into the fixed-size peak array.  When the array is full,
++ * replace the weakest existing entry if the new peak is stronger.
++ */
++static void hx_insert_peak(struct hx_algo *algo, const struct hx_peak *p)
++{
++	int k, weakest;
++
++	if (algo->peak_count < HX_MAX_PEAKS) {
++		algo->peaks[algo->peak_count++] = *p;
++		return;
++	}
++
++	weakest = 0;
++	for (k = 1; k < HX_MAX_PEAKS; k++) {
++		if (algo->peaks[k].z < algo->peaks[weakest].z)
++			weakest = k;
++	}
++	if (p->z > algo->peaks[weakest].z)
++		algo->peaks[weakest] = *p;
++}
++
++void hx_detect_peaks(struct hx_algo *algo)
++{
++	u8 zi;
++
++	algo->peak_count = 0;
++
++	/* --- Asymmetric local-max scan within each surviving zone --- */
++	for (zi = 0; zi < algo->zone_count; zi++) {
++		struct hx_macro_zone *zone = &algo->zones[zi];
++		u16 px_limit = min_t(u16, zone->area, HX_ZONE_PX_MAX);
++		u16 pi;
++
++		for (pi = 0; pi < px_limit; pi++) {
++			int idx = zone->pixels[pi];
++			int r = idx / HX_COLS;
++			int c = idx % HX_COLS;
++			s16 v = algo->frame[r][c];
++			struct hx_peak peak;
++			int dr, dc;
++			s32 nbr_sum = 0;
++
++			if (v < algo->peak_threshold)
++				continue;
++			if (!hx_is_asymmetric_peak(algo, r, c))
++				continue;
++			if (hx_detect_pressure_drift(algo, r, c))
++				continue;
++
++			for (dr = -1; dr <= 1; dr++)
++				for (dc = -1; dc <= 1; dc++) {
++					if (dr == 0 && dc == 0)
++						continue;
++					nbr_sum += hx_frame_at(algo, r + dr, c + dc);
++				}
++
++			peak = (struct hx_peak){
++				.r         = r,
++				.c         = c,
++				.z         = v,
++				.nbr_sum   = nbr_sum,
++				.zone_area = zone->area,
++			};
++			hx_insert_peak(algo, &peak);
++		}
++	}
++
++	/* --- Z8 isolation filter: (z >> 5) > nbr_sum → isolated spike --- */
++	{
++		u8 dst = 0, i;
++
++		for (i = 0; i < algo->peak_count; i++) {
++			if ((algo->peaks[i].z >> 5) <= algo->peaks[i].nbr_sum)
++				algo->peaks[dst++] = algo->peaks[i];
++		}
++		algo->peak_count = dst;
++	}
++
++	/* --- Zone minimum-area filter: area < 2 → reject (except edge peaks) --- */
++	{
++		u8 dst = 0, i;
++
++		for (i = 0; i < algo->peak_count; i++) {
++			bool on_edge = (algo->peaks[i].r == 0 ||
++					algo->peaks[i].r == HX_ROWS - 1 ||
++					algo->peaks[i].c == 0 ||
++					algo->peaks[i].c == HX_COLS - 1);
++
++			if (algo->peaks[i].zone_area >= 2 || on_edge)
++				algo->peaks[dst++] = algo->peaks[i];
++		}
++		algo->peak_count = dst;
++	}
++
++	/* --- Edge peak filter: weak edge peaks < max_sig * 5/8 --- */
++	{
++		int edge;
++
++		for (edge = 0; edge < 4; edge++) {
++			s16 max_sig = 0, cutoff;
++			u8 dst = 0, i;
++
++			for (i = 0; i < algo->peak_count; i++) {
++				bool on_edge;
++
++				switch (edge) {
++				case 0:  on_edge = algo->peaks[i].r == 0; break;
++				case 1:  on_edge = algo->peaks[i].r == HX_ROWS - 1; break;
++				case 2:  on_edge = algo->peaks[i].c == 0; break;
++				default: on_edge = algo->peaks[i].c == HX_COLS - 1; break;
++				}
++				if (on_edge && algo->peaks[i].z > max_sig)
++					max_sig = algo->peaks[i].z;
++			}
++			if (max_sig == 0)
++				continue;
++
++			cutoff = (max_sig >> 3) * 5;
++			for (i = 0; i < algo->peak_count; i++) {
++				bool on_edge;
++
++				switch (edge) {
++				case 0:  on_edge = algo->peaks[i].r == 0; break;
++				case 1:  on_edge = algo->peaks[i].r == HX_ROWS - 1; break;
++				case 2:  on_edge = algo->peaks[i].c == 0; break;
++				default: on_edge = algo->peaks[i].c == HX_COLS - 1; break;
++				}
++				if (!(on_edge && algo->peaks[i].z < cutoff))
++					algo->peaks[dst++] = algo->peaks[i];
++			}
++			algo->peak_count = dst;
++		}
++	}
++
++	/* --- Sort ascending by signal (selection sort, ≤20 elements) --- */
++	{
++		u8 i, j;
++
++		for (i = 0; i + 1 < algo->peak_count; i++) {
++			u8 min_idx = i;
++
++			for (j = i + 1; j < algo->peak_count; j++) {
++				if (algo->peaks[j].z < algo->peaks[min_idx].z)
++					min_idx = j;
++			}
++			if (min_idx != i)
++				swap(algo->peaks[i], algo->peaks[min_idx]);
++		}
++	}
++}
++
++/* ======================================================================== */
++/* Phase 2D — zone expansion + weighted centroid                            */
++/*                                                                           */
++/* For each peak, BFS-expand outward while signal >= 50% of the peak       */
++/* value.  Accumulate weighted centroid (Q8.8 fixed-point grid coords)     */
++/* using s64 intermediate products.  When the BFS meets pixels already     */
++/* owned by another peak, fall back to a 3x3 local centroid.               */
++/*                                                                           */
++/* Result: contacts[] filled, then converted to output coords [0, 65535].  */
++/* ======================================================================== */
++
++/*
++ * Compute the zone expansion threshold: ~50% of min(peak_threshold, peak_z).
++ * Uses integer multiply + shift: base * 0x40 >> 7 ≈ base * 0.5.
++ */
++static inline s16 hx_zone_thold(s16 sig_thold, s16 peak_z)
++{
++	int base = min((int)sig_thold, (int)peak_z);
++	int result = (base * 0x40) >> 7;
++
++	return (s16)max(result, 1);
++}
++
++/*
++ * Single-peak zone: BFS flood-fill weighted centroid.
++ * Returns true if the expansion was clean (no overlap with other zones).
++ */
++static bool hx_expand_single_peak(struct hx_algo *algo, int pi,
++				    struct hx_contact *ct)
++{
++	struct hx_peak *pk = &algo->peaks[pi];
++	s16 thold = hx_zone_thold(algo->peak_threshold, pk->z);
++	u8 zone_id = (u8)(pi + 1);
++	u16 head = 0, tail = 0;
++	int seed = pk->r * HX_COLS + pk->c;
++	bool clean = true;
++	s64 w_col = 0, w_row = 0;
++	s32 w_total = 0;
++	u16 area = 0;
++	s32 sig_sum = 0;
++
++	static const int dr[] = {-1, -1, -1, 0, 0, 1, 1, 1};
++	static const int dc[] = {-1,  0,  1, -1, 1, -1, 0, 1};
++
++	algo->zone_map[seed] = zone_id;
++	algo->bfs_queue[tail++] = seed;
++
++	while (head != tail) {
++		int idx = algo->bfs_queue[head++];
++		int r = idx / HX_COLS;
++		int c = idx % HX_COLS;
++		s16 sig = hx_frame_at(algo, r, c);
++		int d;
++
++		area++;
++		sig_sum += sig;
++		w_col += (s64)c * 128 * sig;
++		w_row += (s64)r * 128 * sig;
++		w_total += sig;
++
++		for (d = 0; d < 8; d++) {
++			int nr = r + dr[d];
++			int nc = c + dc[d];
++			int ni;
++
++			if (nr < 0 || nr >= HX_ROWS || nc < 0 || nc >= HX_COLS)
++				continue;
++			ni = nr * HX_COLS + nc;
++			if (algo->zone_map[ni]) {
++				if (algo->zone_map[ni] != zone_id)
++					clean = false;
++				continue;
++			}
++			if (hx_frame_at(algo, nr, nc) < thold)
++				continue;
++			algo->zone_map[ni] = zone_id;
++			algo->bfs_queue[tail++] = ni;
++		}
++	}
++
++	if (w_total > 0) {
++		ct->x = (s32)(w_col * 2 / w_total) + 0x80;
++		ct->y = (s32)(w_row * 2 / w_total) + 0x80;
++	} else {
++		ct->x = pk->c * 256 + 128;
++		ct->y = pk->r * 256 + 128;
++	}
++	ct->area = area;
++	ct->signal_sum = sig_sum;
++	ct->is_edge = (pk->r == 0 || pk->r == HX_ROWS - 1 ||
++		       pk->c == 0 || pk->c == HX_COLS - 1);
++
++	return clean;
++}
++
++/*
++ * Multi-peak fallback: 3x3 local weighted centroid around the peak.
++ */
++static void hx_local_centroid(struct hx_algo *algo, int pi,
++			       struct hx_contact *ct)
++{
++	struct hx_peak *pk = &algo->peaks[pi];
++	s64 w_col = 0, w_row = 0;
++	s32 w_total = 0;
++	u16 area = 0;
++	s32 sig_sum = 0;
++	int dr, dc;
++
++	for (dr = -1; dr <= 1; dr++) {
++		for (dc = -1; dc <= 1; dc++) {
++			int nr = pk->r + dr;
++			int nc = pk->c + dc;
++			s16 sig;
++
++			if (nr < 0 || nr >= HX_ROWS || nc < 0 || nc >= HX_COLS)
++				continue;
++			sig = hx_frame_at(algo, nr, nc);
++			if (sig <= 0)
++				continue;
++			w_col += (s64)nc * 128 * sig;
++			w_row += (s64)nr * 128 * sig;
++			w_total += sig;
++			area++;
++			sig_sum += sig;
++		}
++	}
++
++	if (w_total > 0) {
++		ct->x = (s32)(w_col * 2 / w_total) + 0x80;
++		ct->y = (s32)(w_row * 2 / w_total) + 0x80;
++	} else {
++		ct->x = pk->c * 256 + 128;
++		ct->y = pk->r * 256 + 128;
++	}
++	ct->area = area;
++	ct->signal_sum = sig_sum;
++	ct->is_edge = (pk->r == 0 || pk->r == HX_ROWS - 1 ||
++		       pk->c == 0 || pk->c == HX_COLS - 1);
++}
++
++/*
++ * Edge compensation: push centroid outward toward the physical sensor
++ * boundary.  The sensor extends ~0.5 cells beyond the last grid node,
++ * but the weighted centroid is biased inward because there's no data
++ * outside the grid.  This function linearly pushes edge contacts
++ * outward, with maximum push at the boundary itself, fading to zero
++ * at edge_blend_q8 distance from the edge.
++ */
++static void hx_edge_compensate(struct hx_algo *algo, struct hx_contact *ct)
++{
++	s32 push_max = algo->edge_push_q8;
++	s32 blend    = algo->edge_blend_q8;
++	s32 dist, push;
++
++	if (!algo->edge_comp_enabled || push_max <= 0 || blend <= 0)
++		return;
++
++	/* Left boundary: distance = ct->x (Q8.8, 0 = grid col 0 center) */
++	dist = ct->x;
++	if (dist < blend) {
++		push = push_max * (blend - dist) / blend;
++		ct->x = max_t(s32, ct->x - push, 0);
++	}
++
++	/* Right boundary: distance from last col center */
++	dist = (HX_COLS - 1) * 256 + 128 - ct->x;
++	if (dist < blend) {
++		push = push_max * (blend - dist) / blend;
++		ct->x = min_t(s32, ct->x + push, (HX_COLS - 1) * 256 + 256);
++	}
++
++	/* Top boundary */
++	dist = ct->y;
++	if (dist < blend) {
++		push = push_max * (blend - dist) / blend;
++		ct->y = max_t(s32, ct->y - push, 0);
++	}
++
++	/* Bottom boundary */
++	dist = (HX_ROWS - 1) * 256 + 128 - ct->y;
++	if (dist < blend) {
++		push = push_max * (blend - dist) / blend;
++		ct->y = min_t(s32, ct->y + push, (HX_ROWS - 1) * 256 + 256);
++	}
++}
++
++void hx_expand_and_resolve(struct hx_algo *algo,
++			    struct input_mt_pos *pos, int *cnt)
++{
++	int i, n;
++
++	memset(algo->zone_map, 0, sizeof(algo->zone_map));
++	algo->contact_count = 0;
++
++	n = min_t(int, algo->peak_count, HIMAX_MAX_TOUCH);
++
++	for (i = 0; i < n; i++) {
++		struct hx_contact *ct = &algo->contacts[algo->contact_count];
++		bool clean;
++
++		clean = hx_expand_single_peak(algo, i, ct);
++		if (!clean)
++			hx_local_centroid(algo, i, ct);
++
++		/* Push edge centroids outward toward physical sensor boundary */
++		if (ct->is_edge)
++			hx_edge_compensate(algo, ct);
++
++		algo->contact_count++;
++	}
++
++	/* If more peaks than slots, keep the strongest signal_sum contacts */
++	if (algo->contact_count > HIMAX_MAX_TOUCH) {
++		/* Selection-sort descending by signal_sum, keep first MAX */
++		u8 ci, cj;
++
++		for (ci = 0; ci + 1 < algo->contact_count; ci++) {
++			u8 best = ci;
++
++			for (cj = ci + 1; cj < algo->contact_count; cj++) {
++				if (algo->contacts[cj].signal_sum >
++				    algo->contacts[best].signal_sum)
++					best = cj;
++			}
++			if (best != ci)
++				swap(algo->contacts[ci], algo->contacts[best]);
++		}
++		algo->contact_count = HIMAX_MAX_TOUCH;
++	}
++
++	/* Convert Q8.8 grid coordinates to output space matching rxtx2xy:
++	 *   x = ct->x / 6       (maps to [~21, ~2539])
++	 *   y = 5 * ct->y / 32  (maps to [~20, ~1580])
++	 * This matches the coordinate range the DT/touchscreen_properties
++	 * are calibrated for.
++	 */
++	*cnt = algo->contact_count;
++	for (i = 0; i < *cnt; i++) {
++		struct hx_contact *ct = &algo->contacts[i];
++
++		pos[i].x = clamp_val((s32)(ct->x / 6), 0, SZ_64K - 1);
++		pos[i].y = clamp_val((s32)(5 * ct->y / 32), 0, SZ_64K - 1);
++	}
++}
++
++/* ======================================================================== */
++/* Phase 3A — greedy distance-matching tracker                              */
++/* ======================================================================== */
++
++/*
++ * Squared distance from a detection to a track's *predicted* position.
++ * Prediction: next_pos = current_pos + velocity.
++ */
++static inline s64 hx_dist2_predicted(const struct input_mt_pos *a,
++				       const struct hx_track *b)
++{
++	s32 pred_x = b->x + b->vx;
++	s32 pred_y = b->y + b->vy;
++	s32 dx = a->x - pred_x;
++	s32 dy = a->y - pred_y;
++
++	return (s64)dx * dx + (s64)dy * dy;
++}
++
++struct hx_match_candidate {
++	u8  track_idx;
++	u8  det_idx;
++	s64 dist2;
++};
++
++static void hx_reset_track(struct hx_track *trk)
++{
++	memset(trk, 0, sizeof(*trk));
++}
++
++void hx_track_contacts(struct hx_algo *algo,
++		       struct input_mt_pos *det, int det_cnt)
++{
++	bool det_used[HIMAX_MAX_TOUCH]     = { false };
++	bool track_matched[HIMAX_MAX_TOUCH] = { false };
++	u16  jump_released = 0;  /* bitmask: slots freed by jump detection */
++	struct hx_match_candidate cand[HIMAX_MAX_TOUCH * HIMAX_MAX_TOUCH];
++	int cand_cnt = 0;
++	int i, j, k;
++
++	/*
++	 * Build a candidate list of (track, detection) pairs within the
++	 * maximum allowed squared distance.
++	 */
++	for (i = 0; i < HIMAX_MAX_TOUCH; i++) {
++		struct hx_track *trk = &algo->tracks[i];
++
++		if (!trk->active)
++			continue;
++
++		for (j = 0; j < det_cnt; j++) {
++			s64 d2 = hx_dist2_predicted(&det[j], trk);
++
++			if (d2 > algo->track_dist2_max)
++				continue;
++
++			cand[cand_cnt].track_idx = i;
++			cand[cand_cnt].det_idx   = j;
++			cand[cand_cnt].dist2     = d2;
++			cand_cnt++;
++		}
++	}
++
++	/* Selection-sort candidates by distance (max 100 entries). */
++	for (i = 0; i < cand_cnt; i++) {
++		int best = i;
++
++		for (j = i + 1; j < cand_cnt; j++) {
++			if (cand[j].dist2 < cand[best].dist2 ||
++			    (cand[j].dist2 == cand[best].dist2 &&
++			     cand[j].track_idx < cand[best].track_idx) ||
++			    (cand[j].dist2 == cand[best].dist2 &&
++			     cand[j].track_idx == cand[best].track_idx &&
++			     cand[j].det_idx < cand[best].det_idx))
++				best = j;
++		}
++		if (best != i)
++			swap(cand[i], cand[best]);
++	}
++
++	/* Greedy assignment: take the shortest-distance uncontested pair. */
++	for (k = 0; k < cand_cnt; k++) {
++		struct hx_match_candidate *m = &cand[k];
++		struct hx_track *trk;
++
++		if (track_matched[m->track_idx] || det_used[m->det_idx])
++			continue;
++
++		trk = &algo->tracks[m->track_idx];
++		if (!trk->active)
++			continue;
++
++		/* Jump detection: if the actual (non-predicted) displacement
++		 * exceeds the jump threshold, this is a finger swap, not a
++		 * slide.  Release the old slot and let the detection spawn
++		 * a new track at a *different* slot so that lift + press
++		 * both appear in the same SYN_REPORT (zero added latency).
++		 */
++		if (algo->track_jump_dist2 > 0 && trk->age >= 2) {
++			s32 dx = det[m->det_idx].x - trk->x;
++			s32 dy = det[m->det_idx].y - trk->y;
++			s64 actual_d2 = (s64)dx * dx + (s64)dy * dy;
++
++			if (actual_d2 > algo->track_jump_dist2) {
++				hx_reset_track(trk);
++				jump_released |= (1u << m->track_idx);
++				track_matched[m->track_idx] = true;
++				/* det stays unused → picked up by new-slot logic */
++				continue;
++			}
++		}
++
++		/* Update position: smooth or direct. */
++		trk->vx = det[m->det_idx].x - trk->x;
++		trk->vy = det[m->det_idx].y - trk->y;
++		if (algo->track_smoothing) {
++			trk->x = (trk->x * 3 + det[m->det_idx].x) / 4;
++			trk->y = (trk->y * 3 + det[m->det_idx].y) / 4;
++		} else {
++			trk->x = det[m->det_idx].x;
++			trk->y = det[m->det_idx].y;
++		}
++		trk->missed = 0;
++		if (m->det_idx < algo->contact_count)
++			trk->signal_sum = algo->contacts[m->det_idx].signal_sum;
++		if (trk->age < U8_MAX)
++			trk->age++;
++		if (trk->debounce > 0)
++			trk->debounce--;
++
++		track_matched[m->track_idx] = true;
++		det_used[m->det_idx]        = true;
++	}
++
++	/* Age or release unmatched tracks. */
++	for (i = 0; i < HIMAX_MAX_TOUCH; i++) {
++		struct hx_track *trk = &algo->tracks[i];
++
++		if (!trk->active || track_matched[i])
++			continue;
++
++		/*
++		 * Before the first stable touch is established, drop stray
++		 * tracks immediately to prevent noise from being reported.
++		 */
++		if (algo->track_active_guard && !algo->touch_active) {
++			hx_reset_track(trk);
++			continue;
++		}
++
++		trk->missed++;
++		if (trk->missed > algo->track_lost_frames)
++			hx_reset_track(trk);
++	}
++
++	/* Create new slots for unmatched detections. */
++	for (j = 0; j < det_cnt; j++) {
++		struct hx_track *trk = NULL;
++
++		if (det_used[j])
++			continue;
++
++		for (i = 0; i < HIMAX_MAX_TOUCH; i++) {
++			if (!algo->tracks[i].active &&
++			    !(jump_released & (1u << i))) {
++				trk = &algo->tracks[i];
++				break;
++			}
++		}
++		if (!trk)
++			continue;
++
++		trk->active   = true;
++		trk->age      = 1;
++		trk->missed   = 0;
++		trk->debounce = algo->debounce_base;
++		trk->x        = det[j].x;
++		trk->y        = det[j].y;
++		trk->vx       = 0;
++		trk->vy       = 0;
++		if (j < algo->contact_count)
++			trk->signal_sum = algo->contacts[j].signal_sum;
++	}
++}
++
++int hx_count_stable_tracks(struct hx_algo *algo)
++{
++	int i, cnt = 0;
++
++	for (i = 0; i < HIMAX_MAX_TOUCH; i++) {
++		if (algo->tracks[i].active && algo->tracks[i].debounce == 0)
++			cnt++;
++	}
++	return cnt;
++}
+diff --git a/drivers/input/touchscreen/hx-algo.h b/drivers/input/touchscreen/hx-algo.h
+new file mode 100644
+index 000000000..5e52aead8
+--- /dev/null
++++ b/drivers/input/touchscreen/hx-algo.h
+@@ -0,0 +1,191 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Himax HX83121A touch algorithm — data structures and interface.
++ *
++ * All algorithm state lives in struct hx_algo, which is allocated once in
++ * probe via devm_kzalloc and referenced from struct himax_ts_data.
++ */
++#ifndef HX_ALGO_H
++#define HX_ALGO_H
++
++#include <linux/input/mt.h>
++#include <linux/types.h>
++
++/* Grid dimensions — must match the firmware raw frame layout. */
++#define HX_ROWS        40
++#define HX_COLS        60
++#define HX_PIXELS      (HX_ROWS * HX_COLS)  /* 2400 */
++
++/* Detection limits */
++#define HX_MAX_ZONES   20
++#define HX_MAX_PEAKS   20
++#define HX_ZONE_PX_MAX 300  /* pixels stored per macro-zone; palm zones exceed
++			     * this but are caught before the limit matters */
++
++/* Maximum simultaneous reported contacts. */
++#define HIMAX_MAX_TOUCH 10
++
++/**
++ * struct hx_peak - single detected local-maximum candidate.
++ * @r:          row in the grid (0-based)
++ * @c:          column in the grid
++ * @z:          signal value at the peak
++ * @nbr_sum:    sum of all 8-neighbour signals (used for Z8 filter)
++ * @zone_area:  area of the macro-zone this peak belongs to
++ */
++struct hx_peak {
++	u8  r;
++	u8  c;
++	s16 z;
++	s32 nbr_sum;
++	u16 zone_area;
++};
++
++/**
++ * struct hx_contact - sub-pixel coordinate after centroid expansion.
++ * @x, @y:      Q8.8 fixed-point grid coordinates
++ * @area:       number of pixels contributing to this contact
++ * @signal_sum: integrated signal over the contact area
++ * @is_edge:    true when the centroid is within one cell of the grid boundary
++ */
++struct hx_contact {
++	s32  x;
++	s32  y;
++	u16  area;
++	s32  signal_sum;
++	bool is_edge;
++};
++
++/**
++ * struct hx_track - persistent touch slot state.
++ * @active:     slot is in use
++ * @x, @y:      current output coordinates [0, 65535]
++ * @vx, @vy:    velocity in output units per frame (for prediction)
++ * @signal_sum: integrated signal (forwarded to pressure reporting)
++ * @age:        frames the slot has been active
++ * @missed:     consecutive frames the slot had no matching detection
++ * @debounce:   remaining debounce frames before the slot is reported
++ */
++struct hx_track {
++	bool active;
++	s32  x;
++	s32  y;
++	s32  vx;
++	s32  vy;
++	s32  signal_sum;
++	u8   age;
++	u8   missed;
++	u8   debounce;
++};
++
++/**
++ * struct hx_macro_zone - contiguous above-threshold region.
++ * @pixels:     1-D indices (r*HX_COLS+c) of up to HX_ZONE_PX_MAX pixels
++ * @area:       total pixel count (may exceed HX_ZONE_PX_MAX for palm zones)
++ * @signal_sum: sum of positive pixel values within the zone
++ * @min_r … max_c: bounding box
++ */
++struct hx_macro_zone {
++	u16 pixels[HX_ZONE_PX_MAX];
++	u16 area;
++	s32 signal_sum;
++	u8  min_r;
++	u8  max_r;
++	u8  min_c;
++	u8  max_c;
++};
++
++/**
++ * struct hx_algo - all algorithm state, allocated once in probe.
++ *
++ * Memory budget: ~40 KB.  Never allocate on the stack.
++ */
++struct hx_algo {
++	/* ---- Frame buffers ---- */
++	s16 frame[HX_ROWS][HX_COLS];        /* baseline-subtracted signal  */
++	s16 iir_history[HX_ROWS][HX_COLS];  /* IIR temporal-filter history */
++	bool iir_initialized;
++
++	/* ---- Scratch buffers (shared between pipeline stages) ---- */
++	u8  visited[HX_PIXELS];              /* BFS visited flags           */
++	u8  zone_map[HX_PIXELS];             /* per-pixel zone-ID map       */
++	u16 bfs_queue[HX_PIXELS];            /* ring-buffer BFS queue       */
++
++	/* ---- Detection results ---- */
++	struct hx_macro_zone zones[HX_MAX_ZONES];
++	u8   zone_count;
++
++	struct hx_peak peaks[HX_MAX_PEAKS];
++	u8   peak_count;
++
++	struct hx_contact contacts[HIMAX_MAX_TOUCH];
++	u8   contact_count;
++
++	/* ---- Tracking state ---- */
++	struct hx_track tracks[HIMAX_MAX_TOUCH];
++	bool touch_active;
++	u8   touch_start_frames;
++
++	/* ---- Tunable parameters (sysfs-writable, atomically updated) ---- */
++	/* Preprocessing */
++	bool cmf_enabled;          /* CMF on/off (default: true)           */
++	s16  cmf_exclusion;        /* exclude pixels > this from CMF mean  */
++	s16  cmf_max_correction;   /* clamp per-row/col offset             */
++	bool iir_enabled;          /* IIR temporal filter on/off           */
++	u16  iir_decay_weight;     /* blend weight 0-256 (256 = no blend)  */
++	u16  iir_decay_step;       /* per-frame decay in signal units      */
++	s16  iir_noise_floor;      /* clamp-to-zero below this             */
++	s16  iir_gate_floor;       /* min dynamic threshold                */
++	u8   iir_gate_ratio_q8;    /* dyn threshold = max * ratio/256      */
++	/* Detection */
++	s16  macro_threshold;      /* minimum pixel value to seed BFS      */
++	s16  peak_threshold;       /* minimum peak signal                  */
++	bool palm_enabled;         /* palm-rejection on/off                */
++	u8   palm_area_threshold;  /* area >= this → palm                  */
++	s32  palm_signal_threshold;/* signal_sum >= this → palm            */
++	s16  palm_density_low;     /* signal/area < this → palm            */
++	/* Pressure / touch-major reporting */
++	bool pressure_enabled;     /* report PRESSURE + TOUCH_MAJOR        */
++	/* Edge compensation */
++	bool edge_comp_enabled;    /* edge compensation on/off             */
++	s16  edge_boost_pct;       /* signal boost for border pixels (%)   */
++	s16  edge_push_q8;         /* max outward push in Q8.8 (128=0.5)  */
++	s16  edge_blend_q8;        /* blend range in Q8.8 (512=2 cells)   */
++	/* Tracking */
++	s32  track_dist2_max;      /* max squared distance for match       */
++	u8   track_lost_frames;    /* missed frames before slot release    */
++	u8   debounce_base;        /* new-slot debounce count              */
++	bool track_smoothing;      /* position smoothing on/off            */
++	bool track_active_guard;   /* kill stray tracks before 1st stable  */
++	u8   track_start_debounce; /* frames to confirm touch_active       */
++	s32  track_jump_dist2;     /* position jump → force lift+repress   */
++};
++
++/* ---- Public API ---- */
++
++void hx_algo_init_defaults(struct hx_algo *algo);
++
++/* Phase 1: preprocessing (baseline subtraction, CMF, IIR) */
++void hx_preprocess_frame(struct hx_algo *algo, const u16 *raw);
++
++/* Phase 2A: macro-zone detection */
++void hx_detect_macro_zones(struct hx_algo *algo);
++
++/* Phase 2B: palm rejection */
++void hx_reject_palms(struct hx_algo *algo);
++
++/* Phase 2C: peak detection within surviving zones */
++void hx_detect_peaks(struct hx_algo *algo);
++
++/* Phase 2D: zone expansion + weighted centroid → contacts → output positions */
++void hx_expand_and_resolve(struct hx_algo *algo,
++			    struct input_mt_pos *pos, int *cnt);
++
++/* Phase 3A: greedy tracker update (with velocity prediction) */
++void hx_track_contacts(struct hx_algo *algo,
++		       struct input_mt_pos *det, int det_cnt);
++
++/* Count slots that have passed debounce */
++int hx_count_stable_tracks(struct hx_algo *algo);
++
++#endif /* HX_ALGO_H */
+diff --git a/drivers/media/i2c/hi846.c b/drivers/media/i2c/hi846.c
+index a3f77b843..09b8dd60e 100644
+--- a/drivers/media/i2c/hi846.c
++++ b/drivers/media/i2c/hi846.c
+@@ -219,8 +219,8 @@ struct hi846_mode {
+ 	/* Horizontal timing size */
+ 	u32 llp;
+ 
+-	/* Link frequency needed for this resolution */
+-	u8 link_freq_index;
++	/* PLL configuration for 4-lane link at this resolution */
++	u16 pll_cfg_4lane;
+ 
+ 	u16 fps;
+ 
+@@ -1027,6 +1027,106 @@ static const struct hi846_reg mode_1632x1224_mipi_4lane[] = {
+ 	{HI846_REG_TG_ENABLE,			0x0100},
+ };
+ 
++static const struct hi846_reg mode_3264x1836_config[] = {
++	{HI846_REG_MODE_SELECT,			0x0000},
++	{HI846_REG_Y_ODD_INC_FOBP,		0x1111},
++	{HI846_REG_Y_ODD_INC_VACT,		0x1111},
++	{HI846_REG_Y_ADDR_START_VACT_H,		0x0172},
++	{HI846_REG_Y_ADDR_END_VACT_H,		0x089d},
++	{HI846_REG_UNKNOWN_005C,		0x2101},
++	{HI846_REG_FLL,				0x09de},
++	{HI846_REG_LLP,				0x0ed8},
++	{HI846_REG_BINNING_MODE,		0x0022},
++	{HI846_REG_HBIN_MODE,			0x0000},
++	{HI846_REG_UNKNOWN_0A24,		0x0000},
++	{HI846_REG_X_START_H,			0x0000},
++	{HI846_REG_X_OUTPUT_SIZE_H,		0x0cc0},
++	{HI846_REG_Y_OUTPUT_SIZE_H,		0x072c},
++	{HI846_REG_EXPOSURE,			0x09d8},
++
++	/* For OTP */
++	{HI846_REG_UNKNOWN_021C,		0x0001},
++	{HI846_REG_UNKNOWN_021E,		0x0235},
++
++	{HI846_REG_ISP_EN_H,			0x014a},
++	{HI846_REG_UNKNOWN_0418,		0x023e},
++	{HI846_REG_UNKNOWN_0B02,		0xe04d},
++	{HI846_REG_UNKNOWN_0B10,		0x6821},
++	{HI846_REG_UNKNOWN_0B12,		0x0120},
++	{HI846_REG_UNKNOWN_0B14,		0x0001},
++	{HI846_REG_UNKNOWN_2008,		0x38fd},
++	{HI846_REG_UNKNOWN_326E,		0x0000},
++};
++
++static const struct hi846_reg mode_3264x1836_mipi_4lane[] = {
++	{HI846_REG_UNKNOWN_0900,		0x0300},
++	{HI846_REG_MIPI_TX_OP_MODE,		0xc319},
++	{HI846_REG_UNKNOWN_0914,		0xc109},
++	{HI846_REG_TCLK_PREPARE,		0x061a},
++	{HI846_REG_UNKNOWN_0918,		0x0407},
++	{HI846_REG_THS_ZERO,			0x0a0b},
++	{HI846_REG_TCLK_POST,			0x0e08},
++	{HI846_REG_UNKNOWN_091E,		0x0a00},
++	{HI846_REG_UNKNOWN_090C,		0x0427},
++	{HI846_REG_UNKNOWN_090E,		0x0059},
++	{HI846_REG_UNKNOWN_0954,		0x0089},
++	{HI846_REG_UNKNOWN_0956,		0x0000},
++	{HI846_REG_UNKNOWN_0958,		0xca80},
++	{HI846_REG_UNKNOWN_095A,		0x9240},
++	{HI846_REG_PLL_CFG_MIPI2_H,		0x4124},
++	{HI846_REG_TG_ENABLE,			0x0100},
++};
++
++static const struct hi846_reg mode_3264x2448_config[] = {
++	{HI846_REG_MODE_SELECT,			0x0000},
++	{HI846_REG_Y_ODD_INC_FOBP,		0x1111},
++	{HI846_REG_Y_ODD_INC_VACT,		0x1111},
++	{HI846_REG_Y_ADDR_START_VACT_H,		0x0040},
++	{HI846_REG_Y_ADDR_END_VACT_H,		0x09cf},
++	{HI846_REG_UNKNOWN_005C,		0x2101},
++	{HI846_REG_FLL,				0x09de},
++	{HI846_REG_LLP,				0x0ed8},
++	{HI846_REG_BINNING_MODE,		0x0022},
++	{HI846_REG_HBIN_MODE,			0x0000},
++	{HI846_REG_UNKNOWN_0A24,		0x0000},
++	{HI846_REG_X_START_H,			0x0000},
++	{HI846_REG_X_OUTPUT_SIZE_H,		0x0cc0},
++	{HI846_REG_Y_OUTPUT_SIZE_H,		0x0990},
++	{HI846_REG_EXPOSURE,			0x09d8},
++
++	/* For OTP */
++	{HI846_REG_UNKNOWN_021C,		0x0001},
++	{HI846_REG_UNKNOWN_021E,		0x0235},
++
++	{HI846_REG_ISP_EN_H,			0x014a},
++	{HI846_REG_UNKNOWN_0418,		0x0000},
++	{HI846_REG_UNKNOWN_0B02,		0xe04d},
++	{HI846_REG_UNKNOWN_0B10,		0x6821},
++	{HI846_REG_UNKNOWN_0B12,		0x0120},
++	{HI846_REG_UNKNOWN_0B14,		0x0001},
++	{HI846_REG_UNKNOWN_2008,		0x38fd},
++	{HI846_REG_UNKNOWN_326E,		0x0000},
++};
++
++static const struct hi846_reg mode_3264x2448_mipi_4lane[] = {
++	{HI846_REG_UNKNOWN_0900,		0x0300},
++	{HI846_REG_MIPI_TX_OP_MODE,		0xc319},
++	{HI846_REG_UNKNOWN_0914,		0xc109},
++	{HI846_REG_TCLK_PREPARE,		0x061a},
++	{HI846_REG_UNKNOWN_0918,		0x0407},
++	{HI846_REG_THS_ZERO,			0x0a0b},
++	{HI846_REG_TCLK_POST,			0x0e08},
++	{HI846_REG_UNKNOWN_091E,		0x0a00},
++	{HI846_REG_UNKNOWN_090C,		0x0427},
++	{HI846_REG_UNKNOWN_090E,		0x0059},
++	{HI846_REG_UNKNOWN_0954,		0x0089},
++	{HI846_REG_UNKNOWN_0956,		0x0000},
++	{HI846_REG_UNKNOWN_0958,		0xca80},
++	{HI846_REG_UNKNOWN_095A,		0x9240},
++	{HI846_REG_PLL_CFG_MIPI2_H,		0x4124},
++	{HI846_REG_TG_ENABLE,			0x0100},
++};
++
+ static const char * const hi846_test_pattern_menu[] = {
+ 	"Disabled",
+ 	"Solid Colour",
+@@ -1040,13 +1140,6 @@ static const char * const hi846_test_pattern_menu[] = {
+ 	"Resolution Pattern",
+ };
+ 
+-#define FREQ_INDEX_640	0
+-#define FREQ_INDEX_1280	1
+-static const s64 hi846_link_freqs[] = {
+-	[FREQ_INDEX_640] = 80000000,
+-	[FREQ_INDEX_1280] = 200000000,
+-};
+-
+ static const struct hi846_reg_list hi846_init_regs_list_2lane = {
+ 	.num_of_regs = ARRAY_SIZE(hi846_init_2lane),
+ 	.regs = hi846_init_2lane,
+@@ -1061,7 +1154,7 @@ static const struct hi846_mode supported_modes[] = {
+ 	{
+ 		.width = 640,
+ 		.height = 480,
+-		.link_freq_index = FREQ_INDEX_640,
++		.pll_cfg_4lane = 0x4924, /* HI846_REG_PLL_CFG_MIPI2_H */
+ 		.fps = 120,
+ 		.frame_len = 631,
+ 		.llp = HI846_LINE_LENGTH,
+@@ -1086,7 +1179,7 @@ static const struct hi846_mode supported_modes[] = {
+ 	{
+ 		.width = 1280,
+ 		.height = 720,
+-		.link_freq_index = FREQ_INDEX_1280,
++		.pll_cfg_4lane = 0x4924, /* HI846_REG_PLL_CFG_MIPI2_H */
+ 		.fps = 90,
+ 		.frame_len = 842,
+ 		.llp = HI846_LINE_LENGTH,
+@@ -1112,7 +1205,7 @@ static const struct hi846_mode supported_modes[] = {
+ 	{
+ 		.width = 1632,
+ 		.height = 1224,
+-		.link_freq_index = FREQ_INDEX_1280,
++		.pll_cfg_4lane = 0x4924, /* HI846_REG_PLL_CFG_MIPI2_H */
+ 		.fps = 30,
+ 		.frame_len = 2526,
+ 		.llp = HI846_LINE_LENGTH,
+@@ -1134,7 +1227,57 @@ static const struct hi846_mode supported_modes[] = {
+ 			.width = 1632 * 2,
+ 			.height = 1224 * 2,
+ 		},
+-	}
++	},
++	{
++		.width = 3264,
++		.height = 1836,
++		.pll_cfg_4lane = 0x4124, /* HI846_REG_PLL_CFG_MIPI2_H */
++		.fps = 30,
++		.frame_len = 2526,
++		.llp = HI846_LINE_LENGTH,
++		.reg_list_config = {
++			.num_of_regs = ARRAY_SIZE(mode_3264x1836_config),
++			.regs = mode_3264x1836_config,
++		},
++		.reg_list_2lane = {
++			.num_of_regs = 0,
++		},
++		.reg_list_4lane = {
++			.num_of_regs = ARRAY_SIZE(mode_3264x1836_mipi_4lane),
++			.regs = mode_3264x1836_mipi_4lane,
++		},
++		.crop = {
++			.left = 0x46,
++			.top = 0x172,
++			.width = 3264,
++			.height = 1836,
++		},
++	},
++	{
++		.width = 3264,
++		.height = 2448,
++		.pll_cfg_4lane = 0x4124, /* HI846_REG_PLL_CFG_MIPI2_H */
++		.fps = 30,
++		.frame_len = 2526,
++		.llp = HI846_LINE_LENGTH,
++		.reg_list_config = {
++			.num_of_regs = ARRAY_SIZE(mode_3264x2448_config),
++			.regs = mode_3264x2448_config,
++		},
++		.reg_list_2lane = {
++			.num_of_regs = 0,
++		},
++		.reg_list_4lane = {
++			.num_of_regs = ARRAY_SIZE(mode_3264x2448_mipi_4lane),
++			.regs = mode_3264x2448_mipi_4lane,
++		},
++		.crop = {
++			.left = 0x46,
++			.top = 0x40,
++			.width = 3264,
++			.height = 2448,
++		},
++	},
+ };
+ 
+ struct hi846_datafmt {
+@@ -1161,7 +1304,6 @@ struct hi846 {
+ 	struct v4l2_ctrl_handler ctrl_handler;
+ 	u8 nr_lanes;
+ 
+-	struct v4l2_ctrl *link_freq;
+ 	struct v4l2_ctrl *pixel_rate;
+ 	struct v4l2_ctrl *vblank;
+ 	struct v4l2_ctrl *hblank;
+@@ -1169,6 +1311,8 @@ struct hi846 {
+ 
+ 	struct mutex mutex; /* protect cur_mode, streaming and chip access */
+ 	const struct hi846_mode *cur_mode;
++	const struct hi846_mode *supported_modes;
++	int num_modes;
+ 	bool streaming;
+ };
+ 
+@@ -1192,21 +1336,37 @@ static const struct hi846_datafmt *hi846_find_datafmt(u32 code)
+ 	return NULL;
+ }
+ 
+-static inline u8 hi846_get_link_freq_index(struct hi846 *hi846)
++static u64
++hi846_get_link_freq(struct hi846 *hi846, const struct hi846_mode *cur_mode)
+ {
+-	return hi846->cur_mode->link_freq_index;
+-}
++	u16 cfg = cur_mode->pll_cfg_4lane;
++	u64 mclk = clk_get_rate(hi846->clock);
+ 
+-static u64 hi846_get_link_freq(struct hi846 *hi846)
+-{
+-	u8 index = hi846_get_link_freq_index(hi846);
++	/* NOTE: 6, 7 actually map to 8, 10, but the used won't be that big */
++	u8 post_div1 = 1 + FIELD_GET(GENMASK(10, 8), cfg);
++	u8 post_div2 = 1 << FIELD_GET(GENMASK(12, 11), cfg);
++
++	/*
++	 * HI846_REG_PLL_CFG_MIPI1_H = 0x025a, it is fixed in listed modes
++	 * [11:8]: 0x02 => pre_div = 3
++	 * [7:0]: 0x5a => multiplier = 90
++	 */
++	u64 link_freq = mclk / 3 * 90 / post_div1 / post_div2;
++	/*
++	 * for shared modes, since lane count is halved for 2-lane, then getting
++	 * link_freq doubled to match the same data rate. Since 720x480 is
++	 * 2-lane only(i.e. reg_list_4lane.num_of_regs == 0), no pll cfg for
++	 * 4-lane, the pll cfg is actually for 2-lane, so use the cfg as is.
++	 */
++	if (hi846->nr_lanes == 2 && cur_mode->reg_list_4lane.num_of_regs)
++		link_freq *= 2;
+ 
+-	return hi846_link_freqs[index];
++	return link_freq;
+ }
+ 
+ static u64 hi846_calc_pixel_rate(struct hi846 *hi846)
+ {
+-	u64 link_freq = hi846_get_link_freq(hi846);
++	u64 link_freq = hi846_get_link_freq(hi846, hi846->cur_mode);
+ 	u64 pixel_rate = link_freq * 2 * hi846->nr_lanes;
+ 
+ 	do_div(pixel_rate, HI846_RGB_DEPTH);
+@@ -1271,6 +1431,8 @@ static void hi846_write_reg_16(struct hi846 *hi846, u16 reg, u16 val, int *err)
+ 	if (*err < 0)
+ 		return;
+ 
++	*err = 0;
++
+ 	put_unaligned_be16(reg, buf);
+ 	put_unaligned_be16(val, buf + 2);
+ 	ret = i2c_master_send(client, buf, sizeof(buf));
+@@ -1424,14 +1586,6 @@ static int hi846_init_controls(struct hi846 *hi846)
+ 
+ 	ctrl_hdlr->lock = &hi846->mutex;
+ 
+-	hi846->link_freq =
+-		v4l2_ctrl_new_int_menu(ctrl_hdlr, &hi846_ctrl_ops,
+-				       V4L2_CID_LINK_FREQ,
+-				       ARRAY_SIZE(hi846_link_freqs) - 1,
+-				       0, hi846_link_freqs);
+-	if (hi846->link_freq)
+-		hi846->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+-
+ 	hi846->pixel_rate =
+ 		v4l2_ctrl_new_std(ctrl_hdlr, &hi846_ctrl_ops,
+ 				  V4L2_CID_PIXEL_RATE, 0,
+@@ -1501,10 +1655,10 @@ static int hi846_set_video_mode(struct hi846 *hi846, int fps)
+ 	u64 frame_length;
+ 	int ret = 0;
+ 	int dummy_lines;
+-	u64 link_freq = hi846_get_link_freq(hi846);
++	u64 link_freq = hi846_get_link_freq(hi846, hi846->cur_mode);
+ 
+ 	dev_dbg(&client->dev, "%s: link freq: %llu\n", __func__,
+-		hi846_get_link_freq(hi846));
++		link_freq);
+ 
+ 	do_div(link_freq, fps);
+ 	frame_length = link_freq;
+@@ -1733,8 +1887,8 @@ static int hi846_set_format(struct v4l2_subdev *sd,
+ 	hi846->fmt = fmt;
+ 
+ 	hi846->cur_mode =
+-		v4l2_find_nearest_size(supported_modes,
+-				       ARRAY_SIZE(supported_modes),
++		v4l2_find_nearest_size(hi846->supported_modes,
++				       hi846->num_modes,
+ 				       width, height, mf->width, mf->height);
+ 	dev_dbg(&client->dev, "%s: found mode: %dx%d\n", __func__,
+ 		hi846->cur_mode->width, hi846->cur_mode->height);
+@@ -1747,7 +1901,6 @@ static int hi846_set_format(struct v4l2_subdev *sd,
+ 	mf->code = HI846_MEDIA_BUS_FORMAT;
+ 	mf->field = V4L2_FIELD_NONE;
+ 
+-	__v4l2_ctrl_s_ctrl(hi846->link_freq, hi846_get_link_freq_index(hi846));
+ 	__v4l2_ctrl_s_ctrl_int64(hi846->pixel_rate,
+ 				 hi846_calc_pixel_rate(hi846));
+ 
+@@ -1819,8 +1972,11 @@ static int hi846_enum_frame_size(struct v4l2_subdev *sd,
+ 				 struct v4l2_subdev_frame_size_enum *fse)
+ {
+ 	struct i2c_client *client = v4l2_get_subdevdata(sd);
++	struct hi846 *hi846 = to_hi846(sd);
++	const struct hi846_mode *supported_modes = hi846->supported_modes;
++
+ 
+-	if (fse->pad || fse->index >= ARRAY_SIZE(supported_modes))
++	if (fse->pad || fse->index >= hi846->num_modes)
+ 		return -EINVAL;
+ 
+ 	if (fse->code != HI846_MEDIA_BUS_FORMAT) {
+@@ -1948,16 +2104,17 @@ static int hi846_identify_module(struct hi846 *hi846)
+ static s64 hi846_check_link_freqs(struct hi846 *hi846,
+ 				  struct v4l2_fwnode_endpoint *ep)
+ {
+-	const s64 *freqs = hi846_link_freqs;
+-	int freqs_count = ARRAY_SIZE(hi846_link_freqs);
++	int freqs_count = hi846->num_modes;
++	u64 link_freq;
+ 	int i, j;
+ 
+ 	for (i = 0; i < freqs_count; i++) {
++		link_freq = hi846_get_link_freq(hi846, &hi846->supported_modes[i]);
+ 		for (j = 0; j < ep->nr_of_link_frequencies; j++)
+-			if (freqs[i] == ep->link_frequencies[j])
++			if (link_freq == ep->link_frequencies[j])
+ 				break;
+ 		if (j == ep->nr_of_link_frequencies)
+-			return freqs[i];
++			return link_freq;
+ 	}
+ 
+ 	return 0;
+@@ -1996,6 +2153,13 @@ static int hi846_parse_dt(struct hi846 *hi846, struct device *dev)
+ 
+ 	hi846->nr_lanes = bus_cfg.bus.mipi_csi2.num_data_lanes;
+ 
++	hi846->supported_modes = supported_modes;
++	hi846->num_modes = ARRAY_SIZE(supported_modes) - 2;
++	if (hi846->nr_lanes == 4) {
++		hi846->supported_modes = supported_modes + 1;
++		hi846->num_modes = ARRAY_SIZE(supported_modes) - 1;
++	}
++
+ 	if (!bus_cfg.nr_of_link_frequencies) {
+ 		dev_err(dev, "link-frequency property not found in DT\n");
+ 		ret = -EINVAL;
+@@ -2085,7 +2249,7 @@ static int hi846_probe(struct i2c_client *client)
+ 	if (ret)
+ 		goto err_power_off;
+ 
+-	hi846->cur_mode = &supported_modes[0];
++	hi846->cur_mode = &hi846->supported_modes[0];
+ 
+ 	ret = hi846_init_controls(hi846);
+ 	if (ret) {
+diff --git a/drivers/media/platform/qcom/venus/core.c b/drivers/media/platform/qcom/venus/core.c
+index 243e342b0..a23883fad 100644
+--- a/drivers/media/platform/qcom/venus/core.c
++++ b/drivers/media/platform/qcom/venus/core.c
+@@ -401,6 +401,15 @@ static int venus_probe(struct platform_device *pdev)
+ 	if (IS_ERR(core->cpucfg_path))
+ 		return PTR_ERR(core->cpucfg_path);
+ 
++	core->llcc_path = devm_of_icc_get(dev, "video-llcc");
++	if (IS_ERR(core->llcc_path)) {
++		/* LLCC path is optional */
++		if (PTR_ERR(core->llcc_path) == -ENODATA)
++			core->llcc_path = NULL;
++		else
++			return PTR_ERR(core->llcc_path);
++	}
++
+ 	core->irq = platform_get_irq(pdev, 0);
+ 	if (core->irq < 0)
+ 		return core->irq;
+@@ -597,12 +606,18 @@ static __maybe_unused int venus_runtime_suspend(struct device *dev)
+ 	if (ret)
+ 		goto err_cpucfg_path;
+ 
++	ret = icc_set_bw(core->llcc_path, 0, 0);
++	if (ret)
++		goto err_llcc_path;
++
+ 	ret = icc_set_bw(core->video_path, 0, 0);
+ 	if (ret)
+ 		goto err_video_path;
+ 
+ 	return ret;
+ 
++err_llcc_path:
++	icc_set_bw(core->video_path, kbps_to_icc(20000), 0);
+ err_video_path:
+ 	icc_set_bw(core->cpucfg_path, kbps_to_icc(1000), 0);
+ err_cpucfg_path:
+@@ -642,6 +657,10 @@ static __maybe_unused int venus_runtime_resume(struct device *dev)
+ 	if (ret)
+ 		return ret;
+ 
++	ret = icc_set_bw(core->llcc_path, kbps_to_icc(20000), 0);
++	if (ret)
++		return ret;
++
+ 	ret = icc_set_bw(core->cpucfg_path, kbps_to_icc(1000), 0);
+ 	if (ret)
+ 		return ret;
+@@ -1054,6 +1073,44 @@ static const struct venus_resources sm8250_res = {
+ 	.enc_nodename = "video-encoder",
+ };
+ 
++static const struct reg_val sm8350_reg_preset[] = {
++	{ 0xb0088, 0, 0x11 },
++};
++
++static const struct venus_resources sm8350_res = {
++	.freq_tbl = sm8250_freq_table,
++	.freq_tbl_size = ARRAY_SIZE(sm8250_freq_table),
++	.reg_tbl = sm8350_reg_preset,
++	.reg_tbl_size = ARRAY_SIZE(sm8350_reg_preset),
++	.bw_tbl_enc = sm8250_bw_table_enc,
++	.bw_tbl_enc_size = ARRAY_SIZE(sm8250_bw_table_enc),
++	.bw_tbl_dec = sm8250_bw_table_dec,
++	.bw_tbl_dec_size = ARRAY_SIZE(sm8250_bw_table_dec),
++	.clks = { "core", "iface" },
++	.clks_num = 2,
++	.resets = { "core" },
++	.resets_num = 1,
++	.vcodec0_clks = { "vcodec0_core" },
++	.vcodec_clks_num = 1,
++	.vcodec_pmdomains = (const char *[]) { "venus", "vcodec0" },
++	.vcodec_pmdomains_num = 2,
++	.opp_pmdomain = (const char *[]) { "mx", NULL },
++	.vcodec_num = 1,
++	.max_load = 7833600, /* 7680x4320@60fps */
++	.hfi_version = HFI_VERSION_6XX,
++	.vpu_version = VPU_VERSION_IRIS2,
++	.num_vpp_pipes = 4,
++	.vmem_id = VIDC_RESOURCE_NONE,
++	.vmem_size = 0,
++	.vmem_addr = 0,
++	.dma_mask = GENMASK(31, 29) - 1,
++	.cp_start = 0,
++	.cp_size = 0x25800000,
++	.cp_nonpixel_start = 0x1000000,
++	.cp_nonpixel_size = 0x24800000,
++	.fwname = "qcom/vpu-2.0/venus.mbn",
++};
++
+ static const struct freq_tbl sc7280_freq_table[] = {
+ 	{ 0, 460000000 },
+ 	{ 0, 424000000 },
+@@ -1120,6 +1177,49 @@ static const struct venus_resources sc7280_res = {
+ };
+ #endif
+ 
++static const struct freq_tbl sc8280xp_freq_table[] = {
++	{ 0, 239999999 },
++	{ 0, 338000000 },
++	{ 0, 366000000 },
++	{ 0, 444000000 },
++	{ 0, 533000000 },
++	{ 0, 560000000 },
++};
++
++static const struct venus_resources sc8280xp_res = {
++	.freq_tbl = sc8280xp_freq_table,
++	.freq_tbl_size = ARRAY_SIZE(sc8280xp_freq_table),
++	.reg_tbl = sm8350_reg_preset,
++	.reg_tbl_size = ARRAY_SIZE(sm8350_reg_preset),
++	.bw_tbl_enc = sm8250_bw_table_enc,
++	.bw_tbl_enc_size = ARRAY_SIZE(sm8250_bw_table_enc),
++	.bw_tbl_dec = sm8250_bw_table_dec,
++	.bw_tbl_dec_size = ARRAY_SIZE(sm8250_bw_table_dec),
++	.clks = { "core", "iface" },
++	.clks_num = 2,
++	.resets = { "core" },
++	.resets_num = 1,
++	.vcodec0_clks = { "vcodec0_core" },
++	.vcodec_clks_num = 1,
++	.vcodec_pmdomains = (const char *[]) { "venus", "vcodec0" },
++	.vcodec_pmdomains_num = 2,
++	.opp_pmdomain = (const char *[]) { "mx", NULL },
++	.vcodec_num = 1,
++	.max_load = 7833600, /* 7680x4320@60fps */
++	.hfi_version = HFI_VERSION_6XX,
++	.vpu_version = VPU_VERSION_IRIS2,
++	.num_vpp_pipes = 4,
++	.vmem_id = VIDC_RESOURCE_NONE,
++	.vmem_size = 0,
++	.vmem_addr = 0,
++	.dma_mask = GENMASK(31, 29) - 1,
++	.cp_start = 0,
++	.cp_size = 0x25800000,
++	.cp_nonpixel_start = 0x1000000,
++	.cp_nonpixel_size = 0x24800000,
++	.fwname = "qcom/vpu-2.0/venus.mbn",
++};
++
+ static const struct bw_tbl qcm2290_bw_table_dec[] = {
+ 	{ 352800, 597000, 0, 746000, 0 }, /* 1080p@30 + 720p@30 */
+ 	{ 244800, 413000, 0, 516000, 0 }, /* 1080p@30 */
+@@ -1176,8 +1276,10 @@ static const struct of_device_id venus_dt_match[] = {
+ 	{ .compatible = "qcom,msm8996-venus", .data = &msm8996_res, },
+ 	{ .compatible = "qcom,msm8998-venus", .data = &msm8998_res, },
+ 	{ .compatible = "qcom,qcm2290-venus", .data = &qcm2290_res, },
++	{ .compatible = "qcom,sc8280xp-venus", .data = &sc8280xp_res },
+ 	{ .compatible = "qcom,sc7180-venus", .data = &sc7180_res, },
+ 	{ .compatible = "qcom,sdm660-venus", .data = &sdm660_res, },
++	{ .compatible = "qcom,sm8350-venus", .data = &sm8350_res },
+ 	{ .compatible = "qcom,sdm845-venus", .data = &sdm845_res, },
+ 	{ .compatible = "qcom,sdm845-venus-v2", .data = &sdm845_res_v2, },
+ #if (!IS_ENABLED(CONFIG_VIDEO_QCOM_IRIS))
+diff --git a/drivers/media/platform/qcom/venus/core.h b/drivers/media/platform/qcom/venus/core.h
+index 46705a666..da4a18eb0 100644
+--- a/drivers/media/platform/qcom/venus/core.h
++++ b/drivers/media/platform/qcom/venus/core.h
+@@ -40,6 +40,7 @@ struct freq_tbl {
+ struct reg_val {
+ 	u32 reg;
+ 	u32 value;
++	u32 mask;
+ };
+ 
+ struct bw_tbl {
+@@ -74,6 +75,7 @@ struct venus_resources {
+ 	unsigned int bw_tbl_enc_size;
+ 	const struct bw_tbl *bw_tbl_dec;
+ 	unsigned int bw_tbl_dec_size;
++	bool has_llcc_path;
+ 	const struct reg_val *reg_tbl;
+ 	unsigned int reg_tbl_size;
+ 	const struct hfi_ubwc_config *ubwc_conf;
+@@ -151,6 +153,7 @@ struct venus_format {
+  * @vcodec1_clks: an array of vcodec1 struct clk pointers
+  * @video_path: an interconnect handle to video to/from memory path
+  * @cpucfg_path: an interconnect handle to cpu configuration path
++ * @llcc_path: an interconnect handle to video to/from llcc path
+  * @pmdomains:	a pointer to a list of pmdomains
+  * @opp_pmdomain: an OPP power-domain
+  * @resets: an array of reset signals
+@@ -206,6 +209,7 @@ struct venus_core {
+ 	struct clk *vcodec1_clks[VIDC_VCODEC_CLKS_NUM_MAX];
+ 	struct icc_path *video_path;
+ 	struct icc_path *cpucfg_path;
++	struct icc_path *llcc_path;
+ 	struct dev_pm_domain_list *pmdomains;
+ 	struct dev_pm_domain_list *opp_pmdomain;
+ 	struct reset_control *resets[VIDC_RESETS_NUM_MAX];
+diff --git a/drivers/media/platform/qcom/venus/hfi_venus.c b/drivers/media/platform/qcom/venus/hfi_venus.c
+index bd82066bb..9f76a4fe5 100644
+--- a/drivers/media/platform/qcom/venus/hfi_venus.c
++++ b/drivers/media/platform/qcom/venus/hfi_venus.c
+@@ -369,10 +369,19 @@ static void venus_set_registers(struct venus_hfi_device *hdev)
+ 	const struct venus_resources *res = hdev->core->res;
+ 	const struct reg_val *tbl = res->reg_tbl;
+ 	unsigned int count = res->reg_tbl_size;
+-	unsigned int i;
++	unsigned int i, val;
++
++	for (i = 0; i < count; i++) {
++		val = tbl[i].value;
+ 
+-	for (i = 0; i < count; i++)
+-		writel(tbl[i].value, hdev->core->base + tbl[i].reg);
++		/* In some cases, we only want to update certain bits */
++		if (tbl[i].mask) {
++			val = readl(hdev->core->base + tbl[i].reg);
++			val = (val & ~tbl[i].mask) | (tbl[i].value & tbl[i].mask);
++		}
++
++		writel(val, hdev->core->base + tbl[i].reg);
++	}
+ }
+ 
+ static void venus_soft_int(struct venus_hfi_device *hdev)
+diff --git a/drivers/media/platform/qcom/venus/pm_helpers.c b/drivers/media/platform/qcom/venus/pm_helpers.c
+index be1cbd5cf..068005303 100644
+--- a/drivers/media/platform/qcom/venus/pm_helpers.c
++++ b/drivers/media/platform/qcom/venus/pm_helpers.c
+@@ -254,6 +254,9 @@ static int load_scale_bw(struct venus_core *core)
+ 	dev_dbg(core->dev, VDBGL "total: avg_bw: %u, peak_bw: %u\n",
+ 		total_avg, total_peak);
+ 
++	if (core->res->has_llcc_path)
++		icc_set_bw(core->llcc_path, total_avg, total_peak);
++
+ 	return icc_set_bw(core->video_path, total_avg, total_peak);
+ }
+ 
+diff --git a/drivers/pinctrl/qcom/pinctrl-sc8280xp.c b/drivers/pinctrl/qcom/pinctrl-sc8280xp.c
+index e018bd116..79b918fe3 100644
+--- a/drivers/pinctrl/qcom/pinctrl-sc8280xp.c
++++ b/drivers/pinctrl/qcom/pinctrl-sc8280xp.c
+@@ -1884,7 +1884,7 @@ static const struct msm_gpio_wakeirq_map sc8280xp_pdc_map[] = {
+ 	{ 143, 261 }, { 144, 229 }, { 145, 230 }, { 146, 231 },
+ 	{ 148, 232 }, { 149, 233 }, { 150, 234 }, { 151, 264 },
+ 	{ 152, 235 }, { 154, 212 }, { 157, 213 }, { 161, 219 },
+-	{ 170, 236 }, { 171, 221 }, { 174, 222 }, { 175, 237 },
++	{ 170, 236 }, { 171, 221 }, { 174, 222 }, 
+ 	{ 176, 223 }, { 177, 170 }, { 180, 238 }, { 181, 239 },
+ 	{ 182, 240 }, { 183, 241 }, { 184, 242 }, { 185, 243 },
+ 	{ 190, 178 }, { 193, 184 }, { 196, 185 }, { 198, 186 },
+diff --git a/drivers/platform/arm64/huawei-gaokun-ec.c b/drivers/platform/arm64/huawei-gaokun-ec.c
+index 80a8ba8b8..e9c4e7247 100644
+--- a/drivers/platform/arm64/huawei-gaokun-ec.c
++++ b/drivers/platform/arm64/huawei-gaokun-ec.c
+@@ -9,6 +9,7 @@
+ #include <linux/cleanup.h>
+ #include <linux/delay.h>
+ #include <linux/device.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/hwmon.h>
+ #include <linux/hwmon-sysfs.h>
+ #include <linux/i2c.h>
+@@ -119,6 +120,8 @@ struct gaokun_ec {
+ 	struct blocking_notifier_head notifier_list;
+ 	struct device *hwmon_dev;
+ 	struct input_dev *idev;
++	struct gpio_desc *enable_gpio;
++	bool lid_opened;
+ 	bool suspended;
+ };
+ 
+@@ -630,6 +633,9 @@ static int gaokun_ec_suspend(struct device *dev)
+ 	if (ret)
+ 		return ret;
+ 
++	msleep(100);
++	gpiod_set_value(ec->enable_gpio, 0);
++
+ 	ec->suspended = true;
+ 
+ 	return 0;
+@@ -645,14 +651,25 @@ static int gaokun_ec_resume(struct device *dev)
+ 	if (!ec->suspended)
+ 		return 0;
+ 
++	gpiod_set_value(ec->enable_gpio, 1);
++	msleep(100);
++
+ 	for (i = 0; i < 3; ++i) {
+ 		ret = gaokun_ec_write(ec, ec_req);
+ 		if (ret == 0)
+ 			break;
+ 
+-		msleep(100); /* EC need time to resume */
++		msleep(100); /* I2C bus need time to resume */
+ 	}
+ 
++	if (ret)
++		return ret;
++
++	/* Resume may be unstable, so open lid anyways */
++	input_report_switch(ec->idev, SW_LID, 0);
++	input_sync(ec->idev);
++	ec->lid_opened = true;
++
+ 	ec->suspended = false;
+ 
+ 	return 0;
+@@ -718,6 +735,10 @@ static irqreturn_t gaokun_ec_irq_handler(int irq, void *data)
+ 	u8 status, id;
+ 	int ret;
+ 
++	/* EC IO here before resume will fail at the first time, so ignore it */
++	if (ec->suspended)
++		return IRQ_HANDLED;
++
+ 	ret = gaokun_ec_read_byte(ec, ec_req, &id);
+ 	if (ret)
+ 		return IRQ_HANDLED;
+@@ -729,8 +750,11 @@ static irqreturn_t gaokun_ec_irq_handler(int irq, void *data)
+ 	case EC_EVENT_LID:
+ 		gaokun_ec_psy_read_byte(ec, EC_LID_STATE, &status);
+ 		status &= EC_LID_OPEN;
+-		input_report_switch(ec->idev, SW_LID, !status);
+-		input_sync(ec->idev);
++		if (ec->lid_opened != !!status) {
++			input_report_switch(ec->idev, SW_LID, !status);
++			input_sync(ec->idev);
++			ec->lid_opened = !!status;
++		}
+ 		break;
+ 
+ 	default:
+@@ -756,8 +780,15 @@ static int gaokun_ec_probe(struct i2c_client *client)
+ 
+ 	ec->client = client;
+ 	i2c_set_clientdata(client, ec);
++	device_init_wakeup(dev, true);
+ 	BLOCKING_INIT_NOTIFIER_HEAD(&ec->notifier_list);
+ 
++	ec->enable_gpio = devm_gpiod_get_optional(dev, "enable",
++						  GPIOD_OUT_HIGH);
++	if (IS_ERR(ec->enable_gpio))
++		dev_err_probe(dev, PTR_ERR(ec->enable_gpio),
++			      "Failed to get enable-gpios\n");
++
+ 	/* Lid switch */
+ 	ec->idev = devm_input_allocate_device(dev);
+ 	if (!ec->idev)
+@@ -807,7 +838,7 @@ static const struct of_device_id gaokun_ec_of_match[] = {
+ MODULE_DEVICE_TABLE(of, gaokun_ec_of_match);
+ 
+ static const struct dev_pm_ops gaokun_ec_pm_ops = {
+-	NOIRQ_SYSTEM_SLEEP_PM_OPS(gaokun_ec_suspend, gaokun_ec_resume)
++	SYSTEM_SLEEP_PM_OPS(gaokun_ec_suspend, gaokun_ec_resume)
+ };
+ 
+ static struct i2c_driver gaokun_ec_driver = {
+diff --git a/drivers/power/supply/huawei-gaokun-battery.c b/drivers/power/supply/huawei-gaokun-battery.c
+index e4dfec3b4..6212b0068 100644
+--- a/drivers/power/supply/huawei-gaokun-battery.c
++++ b/drivers/power/supply/huawei-gaokun-battery.c
+@@ -8,6 +8,7 @@
+ #include <linux/auxiliary_bus.h>
+ #include <linux/bits.h>
+ #include <linux/delay.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/jiffies.h>
+ #include <linux/module.h>
+ #include <linux/notifier.h>
+@@ -110,6 +111,7 @@ struct gaokun_psy {
+ 	unsigned long update_time;
+ 	struct gaokun_psy_bat_status status;
+ 	struct gaokun_psy_bat_info info;
++	struct gpio_desc *bat_sta;
+ 
+ 	char battery_model[0x10]; /* HB30A8P9ECW-22T, the real one is XXX-22A */
+ 	char battery_serial[0x10];
+@@ -180,13 +182,19 @@ static const struct power_supply_desc gaokun_psy_adp_desc = {
+ /* -------------------------------------------------------------------------- */
+ /* Battery */
+ 
+-static inline void gaokun_psy_get_bat_present(struct gaokun_psy *ecbat)
++static void gaokun_psy_get_bat_present(struct gaokun_psy *ecbat)
+ {
+-	int ret;
++	/* _STA */
++	int ret, val;
+ 	u8 present;
+ 
+-	/* Some kind of initialization */
+-	gaokun_ec_write(ecbat->ec, (u8 []){0x02, 0xB2, 1, 0x90});
++	/* in output mode, in and out bit are synced, so read the in bit */
++	val = gpiod_get_value(ecbat->bat_sta);
++	if (!val) {
++		/* Some kind of initialization */
++		gpiod_set_value(ecbat->bat_sta, 1);
++		gaokun_ec_write(ecbat->ec, (u8 []){0x02, 0xB2, 1, 0x90});
++	}
+ 
+ 	ret = gaokun_ec_psy_read_byte(ecbat->ec, EC_ADP_STATUS, &present);
+ 
+@@ -201,7 +209,7 @@ static inline int gaokun_psy_bat_present(struct gaokun_psy *ecbat)
+ static int gaokun_psy_get_bat_info(struct gaokun_psy *ecbat)
+ {
+ 	/* _BIX */
+-	if (!gaokun_psy_bat_present(ecbat))
++	if (!gaokun_psy_bat_present(ecbat)) /* TODO: ensure info is erased */
+ 		return 0;
+ 
+ 	return gaokun_ec_psy_multi_read(ecbat->ec, EC_BAT_INFO_START,
+@@ -568,6 +576,7 @@ static int gaokun_psy_notify(struct notifier_block *nb,
+ 	case EC_EVENT_BAT_A1:
+ 	case EC_EVENT_BAT_A3:
+ 		if (action == EC_EVENT_BAT_A3) {
++			gaokun_psy_get_bat_present(ecbat);
+ 			gaokun_psy_get_bat_info(ecbat);
+ 			msleep(100);
+ 		}
+@@ -596,9 +605,15 @@ static int gaokun_psy_probe(struct auxiliary_device *adev,
+ 	ecbat->dev = dev;
+ 	ecbat->nb.notifier_call = gaokun_psy_notify;
+ 
++	ecbat->bat_sta = devm_gpiod_get_optional(dev, "bat", GPIOD_OUT_LOW);
++	if (IS_ERR(ecbat->bat_sta))
++		dev_err_probe(dev, PTR_ERR(ecbat->bat_sta),
++			      "Failed to get bat-gpios\n");
++
+ 	auxiliary_set_drvdata(adev, ecbat);
+ 
+ 	psy_cfg.drv_data = ecbat;
++	psy_cfg.no_wakeup_source = true;
+ 	ecbat->adp_psy = devm_power_supply_register(dev, &gaokun_psy_adp_desc,
+ 						    &psy_cfg);
+ 	if (IS_ERR(ecbat->adp_psy))
+@@ -607,7 +622,6 @@ static int gaokun_psy_probe(struct auxiliary_device *adev,
+ 
+ 	psy_cfg.supplied_to = (char **)&gaokun_psy_bat_desc.name;
+ 	psy_cfg.num_supplicants = 1;
+-	psy_cfg.no_wakeup_source = true;
+ 	psy_cfg.attr_grp = gaokun_psy_features_groups;
+ 	ecbat->bat_psy = devm_power_supply_register(dev, &gaokun_psy_bat_desc,
+ 						    &psy_cfg);
+diff --git a/drivers/spi/spi-geni-qcom.c b/drivers/spi/spi-geni-qcom.c
+index 26e723cfe..eece7312f 100644
+--- a/drivers/spi/spi-geni-qcom.c
++++ b/drivers/spi/spi-geni-qcom.c
+@@ -102,6 +102,7 @@ struct spi_geni_master {
+ 	int irq;
+ 	bool cs_flag;
+ 	bool abort_failed;
++	bool force_gsi_mode;
+ 	struct dma_chan *tx;
+ 	struct dma_chan *rx;
+ 	int cur_xfer_mode;
+@@ -655,6 +656,9 @@ static int spi_geni_init(struct spi_geni_master *mas)
+ 		mas->oversampling = 1;
+ 
+ 	fifo_disable = readl(se->base + GENI_IF_DISABLE_RO) & FIFO_IF_DISABLE;
++	if (mas->force_gsi_mode)
++		fifo_disable = 1;
++
+ 	switch (fifo_disable) {
+ 	case 1:
+ 		ret = spi_geni_grab_gpi_chan(mas);
+@@ -1133,6 +1137,9 @@ static int spi_geni_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return ret;
+ 
++	if (device_property_read_bool(&pdev->dev, "qcom,force-gsi-mode"))
++		mas->force_gsi_mode = true;
++
+ 	ret = spi_geni_init(mas);
+ 	if (ret)
+ 		return ret;

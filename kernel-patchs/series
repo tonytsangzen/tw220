@@ -1,0 +1,11 @@
+0001-arm64-dts-qcom-sc8280xp-describe-venus-videocc-and-i.patch
+0002-arm64-dts-qcom-add-Robo-Kala-Ntmer-TW220-SC8280XP.patch
+0003-drm-panel-add-Sharp-N1-RM69380-dual-DSI-panel-driver.patch
+0004-drm-msm-fbdev-set-FBINFO_VIRTFB-so-fbcon-can-render.patch
+0005-drm-sysfb-fence-the-shadow-copy-and-invalidate-the-C.patch
+0006-wifi-ath11k-derive-a-stable-MAC-address-from-the-SoC.patch
+0007-firmware-qcom_scm-allow-ntmer-tw220-in-the-qseecom-a.patch
+0008-arm64-efi-prefer-PSCI-SYSTEM_OFF-over-EFI-power-off.patch
+0010-drm-msm-dsi-phy_7nm-program-the-PLL-bias-mux-in-phy-.patch
+0011-remoteproc-qcom_pas-boot-the-Q6-from-the-host-when-no-.patch
+0012-firmware-qcom-scm-pass-a-client-ID-when-the-kernel-ru.patch

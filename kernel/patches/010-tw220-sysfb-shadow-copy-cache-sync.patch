@@ -1,0 +1,102 @@
+From: TW220 GPU enablement <tony@local>
+Subject: [PATCH] drm/sysfb: invalidate CPU cache for source fb before shadow copy
+
+The sysfb shadow-plane copy reads the user framebuffer through the kernel
+cached linear map.  simpledrm dumb buffers are shmem GEM objects, and the
+shmem/prime dma_buf_ops provide no .begin_cpu_access, so
+drm_gem_fb_begin_cpu_access() only waits fences and performs no CPU cache
+maintenance.  When a non-coherent GPU (Adreno via kmsro, gpu node has no
+dma-coherent) writes the scanout buffer, its UCHE write-back lands in DRAM
+but the CPU may still hold stale cache lines from an earlier read of the
+same pages.  The shadow copy then reads those stale lines and burns them
+into the WC scanout buffer; because only damaged regions are re-copied,
+the stale horizontal cache-line runs persist on screen (region-varying
+thin lines, worst on window move; llvmpipe is clean because CPU writes
+are coherent with the copy).
+
+Proven on TW220: with gnome-shell frozen a cached mmap read of the dumb
+buffer matched DRAM, but with the compositor live a cached read returned
+the previous top-bar clock ("19:32") while a post-cache-thrash read of the
+same pages returned the GPU-written "19:33".  The shadow copy suffers the
+same stale reads at commit time.
+
+Invalidate (clean+invalidate, DMA_BIDIRECTIONAL so llvmpipe's dirty CPU
+lines are written back first) the source fb pages right before the shadow
+blit.  Non-imported sysfb framebuffers are always shmem, so iterate
+shmem->pages under the resv lock and sync each page by physical address
+against the sysfb device (non-coherent -> arch cache maintenance runs;
+on coherent hosts the sync is a no-op).
+
+Signed-off-by: TW220 GPU enablement <tony@local>
+---
+ drivers/gpu/drm/sysfb/drm_sysfb_modeset.c | 40 +++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/drivers/gpu/drm/sysfb/drm_sysfb_modeset.c b/drivers/gpu/drm/sysfb/drm_sysfb_modeset.c
+--- a/drivers/gpu/drm/sysfb/drm_sysfb_modeset.c
++++ b/drivers/gpu/drm/sysfb/drm_sysfb_modeset.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ 
+ #include <linux/export.h>
++#include <linux/dma-mapping.h>
+ #include <linux/slab.h>
+ 
+ #include <drm/drm_atomic.h>
+@@ -12,6 +13,7 @@
+ #include <drm/drm_fourcc.h>
+ #include <drm/drm_framebuffer.h>
+ #include <drm/drm_gem_framebuffer_helper.h>
++#include <drm/drm_gem_shmem_helper.h>
+ #include <drm/drm_panic.h>
+ #include <drm/drm_print.h>
+ #include <drm/drm_probe_helper.h>
+@@ -326,6 +328,37 @@ int drm_sysfb_plane_helper_atomic_check(struct drm_plane *plane,
+ }
+ EXPORT_SYMBOL(drm_sysfb_plane_helper_atomic_check);
+ 
++/*
++ * The shmem exporter has no .begin_cpu_access, so dma_buf_begin_cpu_access()
++ * only waits fences.  A non-coherent GPU (kmsro render node) writes the scanout
++ * buffer through its own cache; without invalidating the CPU cache here the
++ * shadow copy below reads stale cache lines and burns them into the scanout.
++ */
++static void drm_sysfb_sync_fb_for_cpu(struct drm_framebuffer *fb)
++{
++	unsigned int i;
++
++	for (i = 0; i < fb->format->num_planes; i++) {
++		struct drm_gem_object *obj = drm_gem_fb_get_obj(fb, i);
++		struct drm_gem_shmem_object *shmem;
++		unsigned long j;
++
++		if (!obj || drm_gem_is_imported(obj))
++			continue;
++
++		shmem = to_drm_gem_shmem_obj(obj);
++		dma_resv_lock(obj->resv, NULL);
++		if (shmem->pages) {
++			for (j = 0; j < obj->size >> PAGE_SHIFT; j++)
++				dma_sync_single_for_cpu(obj->dev->dev,
++							page_to_phys(shmem->pages[j]),
++							PAGE_SIZE, DMA_BIDIRECTIONAL);
++		}
++		dma_resv_unlock(obj->resv);
++	}
++}
++
+ void drm_sysfb_plane_helper_atomic_update(struct drm_plane *plane, struct drm_atomic_commit *state)
+ {
+ 	struct drm_device *dev = plane->dev;
+@@ -347,6 +380,8 @@ void drm_sysfb_plane_helper_atomic_update(struct drm_plane *plane, struct drm_at
+ 	ret = drm_gem_fb_begin_cpu_access(fb, DMA_FROM_DEVICE);
+ 	if (ret)
+ 		return;
+ 
++	drm_sysfb_sync_fb_for_cpu(fb);
++
+ 	if (!drm_dev_enter(dev, &idx))
+ 		goto out_drm_gem_fb_end_cpu_access;
+ 
+-- 
+2.44.0

@@ -1,0 +1,60 @@
+--- a/drivers/gpu/drm/msm/dsi/dsi_manager.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_manager.c
+@@ -37,6 +37,12 @@
+ MODULE_PARM_DESC(tpg,
+ 	"enable the DSI controller checkerboard test pattern after video enable");
+ 
++/* 0 keeps the normal clock-master-first order; 1 tests slave-first. */
++static int video_enable_order;
++module_param_named(video_enable_order, video_enable_order, int, 0644);
++MODULE_PARM_DESC(video_enable_order,
++	"bonded DSI video enable order: 0=master-first, 1=slave-first");
++
+ #define IS_BONDED_DSI()		(msm_dsim_glb.is_bonded_dsi)
+ #define IS_SYNC_NEEDED()	(msm_dsim_glb.is_sync_needed)
+ #define IS_MASTER_DSI_LINK(id)	(msm_dsim_glb.master_dsi_link_id == id)
+@@ -327,23 +333,35 @@
+ 	if (is_bonded_dsi && !IS_MASTER_DSI_LINK(id))
+ 		return;
+ 
+-	ret = msm_dsi_host_enable(host);
+-	if (ret) {
+-		dev_err(&msm_dsi->pdev->dev,
+-			"bridge enable: DSI%d video enable failed: %d\n", id, ret);
+-		dsi_mgr_bridge_power_off(bridge);
+-		return;
+-	}
+-	if (is_bonded_dsi && msm_dsi1) {
++	dev_info(&msm_dsi->pdev->dev,
++		 "bridge enable: video order=%s\n",
++		 (is_bonded_dsi && msm_dsi1 && video_enable_order == 1) ?
++		 "slave-first" : "master-first");
++
++	if (is_bonded_dsi && msm_dsi1 && video_enable_order == 1) {
+ 		ret = msm_dsi_host_enable(msm_dsi1->host);
+ 		if (ret) {
+ 			dev_err(&msm_dsi->pdev->dev,
+ 				"bridge enable: DSI1 video enable failed: %d\n", ret);
+-			msm_dsi_host_disable(host);
+ 			dsi_mgr_bridge_power_off(bridge);
+ 			return;
+ 		}
++		wmb();
++		ret = msm_dsi_host_enable(host);
++	} else {
++		ret = msm_dsi_host_enable(host);
++		wmb();
++		if (!ret && is_bonded_dsi && msm_dsi1)
++			ret = msm_dsi_host_enable(msm_dsi1->host);
+ 	}
++	if (ret) {
++		dev_err(&msm_dsi->pdev->dev,
++			"bridge enable: video enable failed: %d\n", ret);
++		msm_dsi_host_disable(host);
++		dsi_mgr_bridge_power_off(bridge);
++		return;
++	}
++	wmb();
+ 	if (tpg) {
+ 		msm_dsi_manager_tpg_enable();
+ 		dev_info(&msm_dsi->pdev->dev,

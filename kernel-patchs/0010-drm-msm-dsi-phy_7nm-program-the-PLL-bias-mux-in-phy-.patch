@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+Date: Fri, 20 Nov 2026 02:16:00 +0800
+Subject: [PATCH 10/10] drm/msm/dsi/phy_7nm: program the PLL bias mux in phy
+ enable
+
+On the Ntmer TW220 (SC8280XP, bonded dual-DSI video panel) msm KMS drives
+only the DSI0 half of the panel: the left half is live, the right half
+(DSI1) keeps showing the last frame the bootloader scanned out.
+
+dsi_7nm_phy_enable() presets pll_enable_cnt = 1 and de-asserts PLL_SHUTDOWNB
+by hand, so every later dsi_pll_enable_pll_bias() finds a non-zero count and
+returns before it writes PLL_SYSTEM_MUXES = 0xc0.  The register therefore
+keeps whatever it had before (0x00 after a PHY power cycle) on both PHYs.
+The slave PHY of a bonded pair, whose link clocks come from the master PLL,
+does not pass video in that state.
+
+Write the bias mux together with the preset reference.  Hardware result on
+the TW220 with the panel left as initialised by UEFI:
+
+  PLL_SYSTEM_MUXES = 0x00 (stock)   left half live, right half frozen
+  PLL_SYSTEM_MUXES = 0xc0           both halves live
+
+Signed-off-by: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+---
+ drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
+index 5d805a7..16d7e94 100644
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
+@@ -1096,6 +1096,11 @@ static int dsi_7nm_phy_enable(struct msm_dsi_phy *phy,
+ 	data = DSI_7nm_PHY_CMN_CTRL_0_DIGTOP_PWRDN_B |
+ 	       DSI_7nm_PHY_CMN_CTRL_0_PLL_SHUTDOWNB;
+ 	writel(data, base + REG_DSI_7nm_PHY_CMN_CTRL_0);
++	/*
++	 * The preset reference above turns every later dsi_pll_enable_pll_bias()
++	 * into a no-op, so the bias mux has to be programmed here as well.
++	 */
++	writel(0xc0, phy->pll_base + REG_DSI_7nm_PHY_PLL_SYSTEM_MUXES);
+ 	spin_unlock_irqrestore(&pll->pll_enable_lock, flags);
+ 
+ 	/* Assert PLL core reset */

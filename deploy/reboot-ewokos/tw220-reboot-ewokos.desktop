@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Reboot to EwokOS
+Name[zh_CN]=重启到 EwokOS
+Comment=One-shot reboot into the EwokOS factory system
+Comment[zh_CN]=一次性重启进入 EwokOS 原厂系统，再重启回到 Ubuntu
+Exec=/usr/local/bin/tw220-reboot-ewokos-gui
+Icon=system-reboot
+Terminal=false
+Categories=System;Settings;
+Keywords=reboot;ewokos;boot;重启;
+StartupNotify=true

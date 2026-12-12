@@ -1,0 +1,10 @@
+// 「重启到 EwokOS」：tw220 本地活跃会话免密 pkexec tw220-boot-flag。
+// 该 helper 只写 ESP grubenv 的 next_entry（固定映射 ewokos→Ewokos），
+// 不含重启/关机能力——重启另走 logind（本地会话本来就允许）。
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" &&
+        action.lookup("program") == "/usr/local/libexec/tw220-boot-flag" &&
+        subject.user == "tw220" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

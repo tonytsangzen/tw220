@@ -1,0 +1,159 @@
+--- a/drivers/gpu/drm/msm/dsi/dsi_manager.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_manager.c
+@@ -3,6 +3,8 @@
+  * Copyright (c) 2015, The Linux Foundation. All rights reserved.
+  */
+ 
++#include <linux/module.h>
++
+ #include "drm/drm_bridge_connector.h"
+ 
+ #include "msm_kms.h"
+@@ -30,6 +32,11 @@
+ 
+ static struct msm_dsi_manager msm_dsim_glb;
+ 
++static bool tpg;
++module_param_named(tpg, tpg, bool, 0644);
++MODULE_PARM_DESC(tpg,
++	"enable the DSI controller checkerboard test pattern after video enable");
++
+ #define IS_BONDED_DSI()		(msm_dsim_glb.is_bonded_dsi)
+ #define IS_SYNC_NEEDED()	(msm_dsim_glb.is_sync_needed)
+ #define IS_MASTER_DSI_LINK(id)	(msm_dsim_glb.master_dsi_link_id == id)
+@@ -279,8 +288,6 @@
+ {
+ 	int id = dsi_mgr_bridge_get_id(bridge);
+ 	struct msm_dsi *msm_dsi = dsi_mgr_get_dsi(id);
+-	struct msm_dsi *msm_dsi1 = dsi_mgr_get_dsi(DSI_1);
+-	struct mipi_dsi_host *host = msm_dsi->host;
+ 	bool is_bonded_dsi = IS_BONDED_DSI();
+ 	int ret;
+ 
+@@ -290,32 +297,62 @@
+ 	if (is_bonded_dsi && !IS_MASTER_DSI_LINK(id))
+ 		return;
+ 
++	/*
++	 * Leave the hosts powered, but defer VID_MODE_EN until the panel
++	 * bridge has completed drm_panel_prepare().  Panel DCS init must run
++	 * while the link is available for command traffic and before the
++	 * video engine starts transmitting.
++	 */
+ 	ret = dsi_mgr_bridge_power_on(bridge);
+ 	if (ret) {
+ 		dev_err(&msm_dsi->pdev->dev, "Power on failed: %d\n", ret);
+ 		return;
+ 	}
++	dev_info(&msm_dsi->pdev->dev,
++		 "bridge pre-enable: DSI hosts powered, video deferred\n");
++
++	return;
++}
++
++static void dsi_mgr_bridge_enable(struct drm_bridge *bridge)
++{
++	int id = dsi_mgr_bridge_get_id(bridge);
++	struct msm_dsi *msm_dsi = dsi_mgr_get_dsi(id);
++	struct msm_dsi *msm_dsi1 = dsi_mgr_get_dsi(DSI_1);
++	struct mipi_dsi_host *host = msm_dsi->host;
++	bool is_bonded_dsi = IS_BONDED_DSI();
++	int ret;
++
++	DBG("id=%d", id);
++
++	/* Do nothing with the host if it is slave-DSI in case of bonded DSI */
++	if (is_bonded_dsi && !IS_MASTER_DSI_LINK(id))
++		return;
+ 
+ 	ret = msm_dsi_host_enable(host);
+ 	if (ret) {
+-		pr_err("%s: enable host %d failed, %d\n", __func__, id, ret);
+-		goto host_en_fail;
++		dev_err(&msm_dsi->pdev->dev,
++			"bridge enable: DSI%d video enable failed: %d\n", id, ret);
++		dsi_mgr_bridge_power_off(bridge);
++		return;
+ 	}
+-
+ 	if (is_bonded_dsi && msm_dsi1) {
+ 		ret = msm_dsi_host_enable(msm_dsi1->host);
+ 		if (ret) {
+-			pr_err("%s: enable host1 failed, %d\n", __func__, ret);
+-			goto host1_en_fail;
++			dev_err(&msm_dsi->pdev->dev,
++				"bridge enable: DSI1 video enable failed: %d\n", ret);
++			msm_dsi_host_disable(host);
++			dsi_mgr_bridge_power_off(bridge);
++			return;
+ 		}
+ 	}
+-
+-	return;
+-
+-host1_en_fail:
+-	msm_dsi_host_disable(host);
+-host_en_fail:
+-	dsi_mgr_bridge_power_off(bridge);
++	if (tpg) {
++		msm_dsi_manager_tpg_enable();
++		dev_info(&msm_dsi->pdev->dev,
++			 "bridge enable: DSI TPG checkerboard enabled\n");
++	}
++	dev_info(&msm_dsi->pdev->dev,
++		 "bridge enable: DSI video mode enabled\n");
+ }
+ 
+ void msm_dsi_manager_tpg_enable(void)
+@@ -447,6 +484,7 @@
+ static const struct drm_bridge_funcs dsi_mgr_bridge_funcs = {
+ 	.attach = dsi_mgr_bridge_attach,
+ 	.pre_enable = dsi_mgr_bridge_pre_enable,
++	.enable = dsi_mgr_bridge_enable,
+ 	.post_disable = dsi_mgr_bridge_post_disable,
+ 	.mode_set = dsi_mgr_bridge_mode_set,
+ 	.mode_valid = dsi_mgr_bridge_mode_valid,
+
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -3,6 +3,7 @@
+  * Copyright (c) 2015, The Linux Foundation. All rights reserved.
+  */
+ 
++#include <linux/module.h>
+ #include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/dma-mapping.h>
+@@ -33,6 +34,17 @@
+ #include "phy/dsi_phy.h"
+ 
+ #define DSI_RESET_TOGGLE_DELAY_MS 20
++
++/*
++ * The board wiring is documented as straight-through, but the UEFI panel
++ * path is the only known-good reference. Allow DSI1's controller lane swap
++ * to be selected at boot so the physical mapping can be tested without
++ * rebuilding the DT for each permutation. -1 keeps the DT value.
++ */
++static int dsi1_lane_swap = -1;
++module_param_named(dsi1_lane_swap, dsi1_lane_swap, int, 0644);
++MODULE_PARM_DESC(dsi1_lane_swap,
++	"override DSI1 data-lane swap selector (0..7; -1 uses DT)");
+ 
+ static int dsi_populate_dsc_params(struct msm_dsi_host *msm_host, struct drm_dsc_config *dsc);
+ 
+@@ -2045,6 +2057,14 @@
+ 				     "%s: unable to identify DSI host index\n",
+ 				     __func__);
+ 
++	if (msm_host->id == 1 && dsi1_lane_swap >= 0 &&
++	    dsi1_lane_swap < ARRAY_SIZE(supported_data_lane_swaps)) {
++		msm_host->dlane_swap = dsi1_lane_swap;
++		DRM_DEV_INFO(&pdev->dev,
++			"forcing DSI1 data-lane swap selector %d\n",
++			dsi1_lane_swap);
++	}
++
+ 	/* fixup base address by io offset */
+ 	msm_host->ctrl_base += cfg->io_offset;
+ 	msm_host->ctrl_size -= cfg->io_offset;

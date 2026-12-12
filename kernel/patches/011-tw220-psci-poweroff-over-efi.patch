@@ -1,0 +1,50 @@
+From: TW220 power management <tony@local>
+Subject: [PATCH] arm64/efi: prefer PSCI SYSTEM_OFF over EFI ResetSystem shutdown
+
+On the Ntmer TW220 (SC8280XP), "systemctl poweroff" reboots the machine
+instead of powering it off.  arm64 registers the EFI power-off handler
+at SYS_OFF_PRIO_FIRMWARE + 1 (efi_poweroff_required() returns true
+whenever EFI runtime services are available), ahead of the PSCI
+SYSTEM_OFF handler, so the kernel calls EFI ResetSystem(EfiResetShutdown)
+first.  The Ntmer UEFI handles that request by resetting the board, and
+PSCI SYSTEM_OFF is never reached.
+
+PSCI SYSTEM_OFF is verified to power the board off on this device (the
+EwokOS firmware uses the same raw SMC 0x84000008 path successfully).
+Skip the EFI power-off handler whenever PSCI is present so SYSTEM_OFF
+becomes the power-off path.  Capsule updates still get their required
+ResetSystem() through efi_reboot(), which forces the capsule reset mode
+on restart.
+
+Signed-off-by: TW220 power management <tony@local>
+---
+ arch/arm64/kernel/efi.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+--- a/arch/arm64/kernel/efi.c
++++ b/arch/arm64/kernel/efi.c
+@@ -11,6 +11,7 @@
+ #include <linux/init.h>
+ #include <linux/kmemleak.h>
+ #include <linux/kthread.h>
++#include <linux/psci.h>
+ #include <linux/screen_info.h>
+ #include <linux/vmalloc.h>
+ 
+@@ -157,6 +158,16 @@
+  */
+ bool efi_poweroff_required(void)
+ {
++	/*
++	 * Some UEFI implementations (e.g. Ntmer TW220) reset the board on
++	 * EfiResetShutdown instead of powering it off, so an EFI power-off
++	 * reboots the machine.  When PSCI is present its SYSTEM_OFF is the
++	 * reliable power-off path; capsule updates still get their required
++	 * ResetSystem() via efi_reboot().
++	 */
++	if (IS_ENABLED(CONFIG_ARM_PSCI_FW) && psci_ops.get_version)
++		return false;
++
+ 	return efi_enabled(EFI_RUNTIME_SERVICES);
+ }
+ 

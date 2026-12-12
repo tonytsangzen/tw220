@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 22:42:09 +0800
+Subject: [PATCH 8/9] arm64: efi: prefer PSCI SYSTEM_OFF over EFI power-off
+
+efi_poweroff_required() unconditionally returns true when runtime services
+are available, which makes the power-off path call EfiResetShutdown().  The
+Ntmer TW220 UEFI implements EfiResetShutdown as a board reset, so
+"systemctl poweroff" reboots the tablet instead of switching it off, while
+PSCI SYSTEM_OFF has been measured to cut power properly on the same device.
+
+When PSCI is present, do not route power-off through EFI.  Capsule updates
+are unaffected: they go through efi_reboot(), not efi_poweroff_required().
+
+Signed-off-by: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+---
+ arch/arm64/kernel/efi.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/arch/arm64/kernel/efi.c b/arch/arm64/kernel/efi.c
+index 0ec90fd..7a6cd9d 100644
+--- a/arch/arm64/kernel/efi.c
++++ b/arch/arm64/kernel/efi.c
+@@ -11,6 +11,7 @@
+ #include <linux/init.h>
+ #include <linux/kmemleak.h>
+ #include <linux/kthread.h>
++#include <linux/psci.h>
+ #include <linux/screen_info.h>
+ #include <linux/vmalloc.h>
+ 
+@@ -157,6 +158,16 @@ int __init efi_set_mapping_permissions(struct mm_struct *mm,
+  */
+ bool efi_poweroff_required(void)
+ {
++	/*
++	 * Some UEFI implementations (e.g. Ntmer TW220) reset the board on
++	 * EfiResetShutdown instead of powering it off, so an EFI power-off
++	 * reboots the machine.  When PSCI is present its SYSTEM_OFF is the
++	 * reliable power-off path; capsule updates still get their required
++	 * ResetSystem() via efi_reboot().
++	 */
++	if (IS_ENABLED(CONFIG_ARM_PSCI_FW) && psci_ops.get_version)
++		return false;
++
+ 	return efi_enabled(EFI_RUNTIME_SERVICES);
+ }
+ 

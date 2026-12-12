@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""tw220-boot-flag —— 只写「一次性启动」标志到 ESP grubenv，不做重启。
+
+root 专用（经 pkexec + polkit 规则授权给 tw220 桌面会话）。与 reboot 能力
+分离：拿到本 helper 的授权只能改下次启动项，不能强制重启/关机。
+
+  tw220-boot-flag ewokos   -> grubenv next_entry=Ewokos（GRUB 菜单项 0 的标题）
+  tw220-boot-flag clear    -> 清除 next_entry
+
+ESP 必须已挂在 /boot/efi（rootfs fstab 默认如此）。grubenv 格式见
+/usr/local/bin/tw220-grub-env.py（与 GRUB load_env/save_env 一致的 1024B 块）。
+"""
+import importlib.util
+import os
+import sys
+
+ESP = "/boot/efi"
+GRUBENV = ESP + "/grubenv"
+# 值必须是 GRUB 菜单项标题（tw220-grub-menu.cfg 的 menuentry "Ewokos"）
+TARGETS = {"ewokos": "Ewokos"}
+
+
+def load_env_module():
+    spec = importlib.util.spec_from_file_location(
+        "tw220_grub_env", "/usr/local/bin/tw220-grub-env.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def main():
+    if os.geteuid() != 0:
+        print("tw220-boot-flag: 需要 root（pkexec）", file=sys.stderr)
+        return 1
+    if len(sys.argv) != 2 or (sys.argv[1] not in TARGETS and sys.argv[1] != "clear"):
+        print("用法: tw220-boot-flag ewokos|clear", file=sys.stderr)
+        return 2
+    if not os.path.ismount(ESP):
+        print("tw220-boot-flag: ESP 未挂载在 %s" % ESP, file=sys.stderr)
+        return 1
+    mod = load_env_module()
+    try:
+        entries = mod.read_entries(GRUBENV)
+        if sys.argv[1] == "clear":
+            entries = mod.upsert(entries, "next_entry", None)
+        else:
+            entries = mod.upsert(entries, "next_entry", TARGETS[sys.argv[1]])
+        mod.write_entries(GRUBENV, entries)
+    except (ValueError, OSError) as e:
+        print("tw220-boot-flag: %s" % e, file=sys.stderr)
+        return 1
+    print("grubenv next_entry %s" %
+          ("cleared" if sys.argv[1] == "clear" else "= " + TARGETS[sys.argv[1]]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

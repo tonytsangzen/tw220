@@ -1,0 +1,7 @@
+# EL2（Secure Launch 之后、无 QHEE）内核相对 config-7.2.12-arm64 的差异。
+# 没有 hypervisor 时 TrustZone 只接受经 SHM bridge 登记的缓冲区，GENERIC 模式下
+# PAS 调用（qcom_scm_pas_init_image）返回 -22，ADSP 无法启动、电量不可读。
+# 用法：scripts/kconfig/merge_config.sh -m config-7.2.12-arm64 config-el2.fragment
+# （build-scripts/build-el2.sh 已封装，产出 Image-el2 和 EL2 dtb）
+# CONFIG_QCOM_TZMEM_MODE_GENERIC is not set
+CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE=y

@@ -1,0 +1,13 @@
+# 默认 Linux 项（EL2）启动前，GRUB 往 ESP 的 grubenv 写 el2_pending=1；系统走到这里
+# 说明启动成功，清掉它。标志没被清掉时 GRUB 下次改走 "Linux (EL1)"
+# （deploy/tw220-grub-menu.cfg）。EL1 下启动时这个标志不存在，清除是空操作。
+[Unit]
+Description=TW220: mark this boot good for GRUB (clear el2_pending)
+RequiresMountsFor=/boot/efi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/tw220-grub-env.py unset /boot/efi/grubenv el2_pending
+
+[Install]
+WantedBy=multi-user.target

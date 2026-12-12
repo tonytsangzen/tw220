@@ -1,0 +1,38 @@
+From: TW220 GPU enablement <tony@local>
+Subject: [PATCH] drm/sysfb: wait for GPU write fence before shadow-plane CPU copy
+
+simpledrm (and the other sysfb drivers) scan out via a shadow plane:
+drm_sysfb_plane_helper_atomic_update() CPU-memcpys the user framebuffer
+into the shadow scanout buffer.  The plane helper funcs did not provide
+.prepare_fb, so drm_gem_plane_helper_prepare_fb() never ran and the
+framebuffer's implicit GPU write fence was never extracted into
+plane_state->fence.  drm_atomic_helper_wait_for_fences() therefore had
+nothing to wait on, and the CPU copy raced the GPU's kmsro blit + UCHE
+write-back: it read partially-stale DRAM and copied stale cache-line
+runs into the shadow buffer, showing up as persistent horizontal thin
+lines that vary by region (only damaged regions get re-copied).
+
+This is invisible with llvmpipe (CPU writes are synchronous) but appears
+as soon as a real GPU (freedreno/kmsro on a non-coherent Adreno) renders
+into the imported simpledrm dumb buffer.
+
+Provide the standard .prepare_fb helper so the commit waits for the
+GPU write fence (which includes the cache clean) before the CPU copy.
+
+Signed-off-by: TW220 GPU enablement <tony@local>
+---
+ drivers/gpu/drm/sysfb/drm_sysfb_helper.h | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/gpu/drm/sysfb/drm_sysfb_helper.h b/drivers/gpu/drm/sysfb/drm_sysfb_helper.h
+--- a/drivers/gpu/drm/sysfb/drm_sysfb_helper.h
++++ b/drivers/gpu/drm/sysfb/drm_sysfb_helper.h
+@@ -129,6 +129,7 @@ struct drm_sysfb_plane_state {
+
+ #define DRM_SYSFB_PLANE_HELPER_FUNCS \
++	.prepare_fb = drm_gem_plane_helper_prepare_fb, \
+ 	.begin_fb_access = drm_sysfb_plane_helper_begin_fb_access, \
+ 	.end_fb_access = drm_gem_end_shadow_fb_access, \
+ 	.atomic_check = drm_sysfb_plane_helper_atomic_check, \
+--
+2.44.0

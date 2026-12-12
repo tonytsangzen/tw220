@@ -1,0 +1,12 @@
+[Unit]
+Description=TW220 NVMe APST deep-state tuning (let SSD reach ps4 ~0.25W instead of stalling at ps3 ~2.5W)
+Documentation=file:/usr/local/sbin/tw220-nvme-apst.sh
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/tw220-nvme-apst.sh
+
+[Install]
+WantedBy=multi-user.target

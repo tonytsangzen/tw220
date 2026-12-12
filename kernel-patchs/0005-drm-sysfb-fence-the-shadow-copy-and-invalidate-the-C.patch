@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 21:51:54 +0800
+Subject: [PATCH 5/9] drm/sysfb: fence the shadow copy and invalidate the CPU
+ cache
+
+simpledrm (sysfb) blits the client's framebuffer into the scanout memory
+with memcpy from the CPU.  With a separate render node (Mesa kmsro on the
+Adreno GPU) two problems show up on the TW220:
+
+  1. the copy can start before the GPU has finished writing the source
+     buffer, because the plane never waits for its fences -> tearing.  Add
+     .prepare_fb = drm_gem_plane_helper_prepare_fb to the plane helpers so
+     the implicit fences are resolved at commit time.
+
+  2. the GPU is non-coherent, and the shmem exporter has no
+     .begin_cpu_access, so dma_buf_begin_cpu_access() only waits fences and
+     never invalidates the CPU cache.  The shadow copy then reads stale
+     cache lines and burns them into the scanout, which shows up as moving
+     ghosting artefacts.  Walk the framebuffer's shmem pages and issue
+     dma_sync_single_for_cpu() before entering the DRM device.
+
+Both are no-ops for coherent drivers and for buffers nobody touched.
+
+Signed-off-by: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+---
+ drivers/gpu/drm/sysfb/drm_sysfb_helper.h  |  1 +
+ drivers/gpu/drm/sysfb/drm_sysfb_modeset.c | 34 +++++++++++++++++++++++
+ 2 files changed, 35 insertions(+)
+
+diff --git a/drivers/gpu/drm/sysfb/drm_sysfb_helper.h b/drivers/gpu/drm/sysfb/drm_sysfb_helper.h
+index 547f232..affe5b7 100644
+--- a/drivers/gpu/drm/sysfb/drm_sysfb_helper.h
++++ b/drivers/gpu/drm/sysfb/drm_sysfb_helper.h
+@@ -127,6 +127,7 @@ int drm_sysfb_plane_helper_get_scanout_buffer(struct drm_plane *plane,
+ 	DRM_FORMAT_MOD_INVALID
+ 
+ #define DRM_SYSFB_PLANE_HELPER_FUNCS \
++	.prepare_fb = drm_gem_plane_helper_prepare_fb, \
+ 	.begin_fb_access = drm_sysfb_plane_helper_begin_fb_access, \
+ 	.end_fb_access = drm_gem_end_shadow_fb_access, \
+ 	.atomic_check = drm_sysfb_plane_helper_atomic_check, \
+diff --git a/drivers/gpu/drm/sysfb/drm_sysfb_modeset.c b/drivers/gpu/drm/sysfb/drm_sysfb_modeset.c
+index d2de29c..8e9b48d 100644
+--- a/drivers/gpu/drm/sysfb/drm_sysfb_modeset.c
++++ b/drivers/gpu/drm/sysfb/drm_sysfb_modeset.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ 
+ #include <linux/export.h>
++#include <linux/dma-mapping.h>
+ #include <linux/slab.h>
+ 
+ #include <drm/drm_atomic.h>
+@@ -12,6 +13,7 @@
+ #include <drm/drm_fourcc.h>
+ #include <drm/drm_framebuffer.h>
+ #include <drm/drm_gem_framebuffer_helper.h>
++#include <drm/drm_gem_shmem_helper.h>
+ #include <drm/drm_panic.h>
+ #include <drm/drm_print.h>
+ #include <drm/drm_probe_helper.h>
+@@ -326,6 +328,36 @@ int drm_sysfb_plane_helper_atomic_check(struct drm_plane *plane,
+ }
+ EXPORT_SYMBOL(drm_sysfb_plane_helper_atomic_check);
+ 
++/*
++ * The shmem exporter has no .begin_cpu_access, so dma_buf_begin_cpu_access()
++ * only waits fences.  A non-coherent GPU (kmsro render node) writes the scanout
++ * buffer through its own cache; without invalidating the CPU cache here the
++ * shadow copy below reads stale cache lines and burns them into the scanout.
++ */
++static void drm_sysfb_sync_fb_for_cpu(struct drm_framebuffer *fb)
++{
++	unsigned int i;
++
++	for (i = 0; i < fb->format->num_planes; i++) {
++		struct drm_gem_object *obj = drm_gem_fb_get_obj(fb, i);
++		struct drm_gem_shmem_object *shmem;
++		unsigned long j;
++
++		if (!obj || drm_gem_is_imported(obj))
++			continue;
++
++		shmem = to_drm_gem_shmem_obj(obj);
++		dma_resv_lock(obj->resv, NULL);
++		if (shmem->pages) {
++			for (j = 0; j < obj->size >> PAGE_SHIFT; j++)
++				dma_sync_single_for_cpu(obj->dev->dev,
++							page_to_phys(shmem->pages[j]),
++							PAGE_SIZE, DMA_BIDIRECTIONAL);
++		}
++		dma_resv_unlock(obj->resv);
++	}
++}
++
+ void drm_sysfb_plane_helper_atomic_update(struct drm_plane *plane, struct drm_atomic_commit *state)
+ {
+ 	struct drm_device *dev = plane->dev;
+@@ -348,6 +380,8 @@ void drm_sysfb_plane_helper_atomic_update(struct drm_plane *plane, struct drm_at
+ 	if (ret)
+ 		return;
+ 
++	drm_sysfb_sync_fb_for_cpu(fb);
++
+ 	if (!drm_dev_enter(dev, &idx))
+ 		goto out_drm_gem_fb_end_cpu_access;
+ 

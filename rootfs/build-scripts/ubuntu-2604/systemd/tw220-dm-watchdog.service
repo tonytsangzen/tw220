@@ -1,0 +1,8 @@
+[Unit]
+Description=TW220 display-manager watchdog (restart gdm when gnome-shell is missing)
+After=gdm.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/tw220-dm-watchdog.sh

@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+Date: Wed, 11 Nov 2026 16:24:29 +0800
+Subject: [PATCH 4/9] drm/msm: fbdev: set FBINFO_VIRTFB so fbcon can render
+
+msm's fbdev emulation hands fbcon a vmap of the backing GEM object in
+screen_buffer, but never marks the framebuffer FBINFO_VIRTFB.  Because
+fb_info has no screen_base, the sys_* blitters (sys_imageblit,
+sys_fillrect, sys_copyarea) take the "I/O memory" path and bail out
+immediately, so nothing is ever drawn: the console stays black even though
+the modeset itself succeeds.
+
+Set the flag right after filling fix.smem_start/smem_len.
+
+Signed-off-by: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+---
+ drivers/gpu/drm/msm/msm_fbdev.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/msm_fbdev.c b/drivers/gpu/drm/msm/msm_fbdev.c
+index fd19995..90c5d15 100644
+--- a/drivers/gpu/drm/msm/msm_fbdev.c
++++ b/drivers/gpu/drm/msm/msm_fbdev.c
+@@ -144,6 +144,14 @@ int msm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
+ 	fbi->fix.smem_start = paddr;
+ 	fbi->fix.smem_len = bo->size;
+ 
++	/*
++	 * screen_buffer is a kernel vaddr (vmap of the backing GEM object),
++	 * so fbcon may blit straight into it.  Without this flag
++	 * sys_imageblit/sys_fillrect bail out immediately and the console
++	 * never renders on msm.
++	 */
++	fbi->flags |= FBINFO_VIRTFB;
++
+ 	DBG("par=%p, %dx%d", fbi->par, fbi->var.xres, fbi->var.yres);
+ 	DBG("allocated %dx%d fb", fb->width, fb->height);
+ 

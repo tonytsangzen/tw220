@@ -1,0 +1,102 @@
+#!/bin/busybox sh
+# TW220 Recovery initramfs 里的 wifi 小工具
+#
+#   wifi status              看设备/驱动/rfkill 状态
+#   wifi scan                扫描周围 SSID（需要 iw）
+#   wifi join SSID [PSK]     连 WPA2-PSK / 开放网络，连上后自动跑 udhcpc
+#   wifi down                断开、停掉 wpa_supplicant
+#
+# 全部依赖 initrd 自带的模块+固件+wpa_supplicant，不碰 sda5。
+
+set -u
+CTRL=/tmp/wpa_ctrl
+CONF=/tmp/wpa_supplicant.conf
+PIDF=/tmp/wpa_supplicant.pid
+
+iface() {
+    ls /sys/class/net 2>/dev/null | grep '^wl' | head -1
+}
+IF=$(iface)
+
+status() {
+    echo "内核: $(uname -r)"
+    echo "模块目录: /lib/modules/$(uname -r) $([ -d /lib/modules/$(uname -r) ] && echo '(在)' || echo '(缺!)')"
+    echo "无线网卡: ${IF:-（没有找到 wl* 设备）}"
+    if [ -n "$IF" ]; then
+        echo "--- iw dev $IF info ---"
+        iw dev "$IF" info 2>&1 | grep -E 'ssid|type|channel|addr' || true
+        echo "--- 连接状态 ---"
+        iw dev "$IF" link 2>&1 | head -6
+    fi
+    echo "--- rfkill ---"
+    [ -r /dev/rfkill ] && echo "rfkill 设备存在" || echo "（无 /dev/rfkill，通常表示 rfkill 模块没加载，不阻塞）"
+    echo "--- 驱动日志（最后 8 行）---"
+    dmesg 2>/dev/null | grep -iE 'ath11k|wcn|qmi|mhi' | tail -8
+}
+
+scan() {
+    [ -n "$IF" ] || { echo "没有无线网卡，先看 wifi status"; exit 1; }
+    command -v iw >/dev/null 2>&1 || { echo "initrd 里没有 iw"; exit 1; }
+    ifconfig "$IF" up 2>/dev/null
+    sleep 1
+    # 只挑需要的信息，避免刷屏
+    iw dev "$IF" scan 2>/dev/null | awk '
+        /^BSS /        { bss=$2 }
+        /^\tSSID: /    { ssid=substr($0,8) }
+        /^\tsignal: /  { sig=$2 }
+        /^\tDS Parameter set/ { if (ssid!="") printf "%-12s %6s dBm  %s\n", sig, "", ssid; ssid="" }
+    ' | sort -rn | head -20
+}
+
+down() {
+    [ -f "$PIDF" ] && { kill "$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"; }
+    pkill -f wpa_supplicant 2>/dev/null
+    echo "wpa_supplicant 已停"
+}
+
+join() {
+    ssid=${1:-}
+    psk=${2:-}
+    [ -n "$ssid" ] || { echo "用法: wifi join SSID [PSK]"; exit 1; }
+    [ -n "$IF" ] || { echo "没有无线网卡，先看 wifi status"; exit 1; }
+
+    mkdir -p "$CTRL"
+    chmod 700 "$CTRL"
+    {
+        echo "ctrl_interface=$CTRL"
+        echo "update_config=0"
+        echo "country=CN"
+        echo "network={"
+        echo "    ssid=\"$ssid\""
+        if [ -n "$psk" ]; then
+            echo "    psk=\"$psk\""
+            echo "    key_mgmt=WPA-PSK SAE"
+        else
+            echo "    key_mgmt=NONE"
+        fi
+        echo "}"
+    } > "$CONF"
+    chmod 600 "$CONF"
+
+    down >/dev/null 2>&1
+    ifconfig "$IF" up 2>/dev/null
+    wpa_supplicant -B -D nl80211 -i "$IF" -c "$CONF" -P "$PIDF" 2>/tmp/wpa_supplicant.err
+    sleep 3
+    if ! iw dev "$IF" link 2>/dev/null | grep -q '^Connected'; then
+        echo "没连上，wpa_supplicant 输出："
+        sed 's/^/   /' /tmp/wpa_supplicant.err 2>/dev/null | tail -8
+        exit 1
+    fi
+    iw dev "$IF" link | sed 's/^/   /'
+    echo "--- 取地址（udhcpc）---"
+    udhcpc -i "$IF" -q -n -t 4 -T 3 2>&1 | sed 's/^/   /'
+    ifconfig "$IF" 2>/dev/null | head -6
+}
+
+case "${1:-status}" in
+    status) status ;;
+    scan)   scan ;;
+    join)   shift; join "$@" ;;
+    down)   down ;;
+    *) echo "用法: wifi {status|scan|join SSID [PSK]|down}"; exit 1 ;;
+esac

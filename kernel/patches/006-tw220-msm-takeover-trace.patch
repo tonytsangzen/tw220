@@ -1,0 +1,447 @@
+diff -ruN /tmp/tw220-006-base/drivers/gpu/drm/msm/dsi/dsi_host.c /tmp/tw220-006/drivers/gpu/drm/msm/dsi/dsi_host.c
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c	2026-11-13 00:55:27
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c	2026-11-13 00:59:01
+@@ -9,6 +9,7 @@
+ #include <linux/dma-mapping.h>
+ #include <linux/err.h>
+ #include <linux/interrupt.h>
++#include <linux/ktime.h>
+ #include <linux/mfd/syscon.h>
+ #include <linux/of.h>
+ #include <linux/of_graph.h>
+@@ -2463,6 +2464,10 @@
+ {
+ 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+ 
++	dev_info(&msm_host->pdev->dev,
++		 "TW220-STAGE nsec=%llu dsi%d host_enable begin flags=0x%lx ctrl=0x%x\n",
++		 (unsigned long long)ktime_get_ns(), msm_host->id,
++		 msm_host->mode_flags, dsi_read(msm_host, REG_DSI_CTRL));
+ 	dsi_op_mode_config(msm_host,
+ 		!!(msm_host->mode_flags & MIPI_DSI_MODE_VIDEO), true);
+ 
+@@ -2476,6 +2481,10 @@
+ 	 * }
+ 	 */
+ 	msm_host->enabled = true;
++	dev_info(&msm_host->pdev->dev,
++		 "TW220-STAGE nsec=%llu dsi%d host_enable done ctrl=0x%x\n",
++		 (unsigned long long)ktime_get_ns(), msm_host->id,
++		 dsi_read(msm_host, REG_DSI_CTRL));
+ 	return 0;
+ }
+ 
+@@ -2483,6 +2492,10 @@
+ {
+ 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+ 
++	dev_info(&msm_host->pdev->dev,
++		 "TW220-STAGE nsec=%llu dsi%d host_disable begin ctrl=0x%x\n",
++		 (unsigned long long)ktime_get_ns(), msm_host->id,
++		 dsi_read(msm_host, REG_DSI_CTRL));
+ 	msm_host->enabled = false;
+ 	dsi_op_mode_config(msm_host,
+ 		!!(msm_host->mode_flags & MIPI_DSI_MODE_VIDEO), false);
+@@ -2492,6 +2505,10 @@
+ 	 * Reset to disable video engine so that we can send off cmd.
+ 	 */
+ 	dsi_sw_reset(msm_host);
++	dev_info(&msm_host->pdev->dev,
++		 "TW220-STAGE nsec=%llu dsi%d host_disable done ctrl=0x%x\n",
++		 (unsigned long long)ktime_get_ns(), msm_host->id,
++		 dsi_read(msm_host, REG_DSI_CTRL));
+ 
+ 	return 0;
+ }
+@@ -2518,6 +2535,9 @@
+ 	const struct msm_dsi_cfg_handler *cfg_hnd = msm_host->cfg_hnd;
+ 	int ret = 0;
+ 
++	dev_info(&msm_host->pdev->dev,
++		 "TW220-STAGE nsec=%llu dsi%d host_power_on enter\n",
++		 (unsigned long long)ktime_get_ns(), msm_host->id);
+ 	mutex_lock(&msm_host->dev_mutex);
+ 	if (msm_host->power_on) {
+ 		DBG("dsi host already on");
+@@ -2554,11 +2574,24 @@
+ 	}
+ 
+ 	dsi_timing_setup(msm_host, is_bonded_dsi);
++	dev_info(&msm_host->pdev->dev,
++		 "TW220-STAGE nsec=%llu dsi%d controller reset begin\n",
++		 (unsigned long long)ktime_get_ns(), msm_host->id);
+ 	dsi_sw_reset(msm_host);
++	dev_info(&msm_host->pdev->dev,
++		 "TW220-STAGE nsec=%llu dsi%d controller reset done\n",
++		 (unsigned long long)ktime_get_ns(), msm_host->id);
+ 	dsi_ctrl_enable(msm_host, phy_shared_timings, phy);
++	dev_info(&msm_host->pdev->dev,
++		 "TW220-STAGE nsec=%llu dsi%d host_power_on configured ctrl=0x%x\n",
++		 (unsigned long long)ktime_get_ns(), msm_host->id,
++		 dsi_read(msm_host, REG_DSI_CTRL));
+ 
+ 	msm_host->power_on = true;
+ 	mutex_unlock(&msm_host->dev_mutex);
++	dev_info(&msm_host->pdev->dev,
++		 "TW220-STAGE nsec=%llu dsi%d host_power_on exit\n",
++		 (unsigned long long)ktime_get_ns(), msm_host->id);
+ 
+ 	return 0;
+ 
+diff -ruN /tmp/tw220-006-base/drivers/gpu/drm/msm/dsi/dsi_manager.c /tmp/tw220-006/drivers/gpu/drm/msm/dsi/dsi_manager.c
+--- a/drivers/gpu/drm/msm/dsi/dsi_manager.c	2026-11-13 00:55:27
++++ b/drivers/gpu/drm/msm/dsi/dsi_manager.c	2026-11-13 00:59:01
+@@ -4,6 +4,7 @@
+  */
+ 
+ #include <linux/module.h>
++#include <linux/ktime.h>
+ 
+ #include "drm/drm_bridge_connector.h"
+ 
+@@ -43,6 +44,10 @@
+ MODULE_PARM_DESC(video_enable_order,
+ 	"bonded DSI video enable order: 0=master-first, 1=slave-first");
+ 
++#define TW220_DSI_STAGE(dev, fmt, ...)\
++	dev_info(dev, "TW220-STAGE nsec=%llu " fmt "\n",\
++		(unsigned long long)ktime_get_ns(), ##__VA_ARGS__)
++
+ #define IS_BONDED_DSI()		(msm_dsim_glb.is_bonded_dsi)
+ #define IS_SYNC_NEEDED()	(msm_dsim_glb.is_sync_needed)
+ #define IS_MASTER_DSI_LINK(id)	(msm_dsim_glb.master_dsi_link_id == id)
+@@ -232,20 +237,27 @@
+ 	int ret;
+ 
+ 	DBG("id=%d", id);
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d power_on enter", id);
+ 
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d PHY enable begin", id);
+ 	ret = dsi_mgr_phy_enable(id, phy_shared_timings);
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d PHY enable done ret=%d", id, ret);
+ 	if (ret)
+ 		goto phy_en_fail;
+ 
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d host power_on begin", id);
+ 	ret = msm_dsi_host_power_on(host, &phy_shared_timings[id], is_bonded_dsi, msm_dsi->phy);
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d host power_on done ret=%d", id, ret);
+ 	if (ret) {
+ 		pr_err("%s: power on host %d failed, %d\n", __func__, id, ret);
+ 		goto host_on_fail;
+ 	}
+ 
+ 	if (is_bonded_dsi && msm_dsi1) {
++		TW220_DSI_STAGE(&msm_dsi1->pdev->dev, "dsi1 host power_on begin (bonded)");
+ 		ret = msm_dsi_host_power_on(msm_dsi1->host,
+ 				&phy_shared_timings[DSI_1], is_bonded_dsi, msm_dsi1->phy);
++		TW220_DSI_STAGE(&msm_dsi1->pdev->dev, "dsi1 host power_on done ret=%d", ret);
+ 		if (ret) {
+ 			pr_err("%s: power on host1 failed, %d\n",
+ 							__func__, ret);
+@@ -260,6 +272,7 @@
+ 	msm_dsi_host_enable_irq(host);
+ 	if (is_bonded_dsi && msm_dsi1)
+ 		msm_dsi_host_enable_irq(msm_dsi1->host);
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d IRQs enabled, power_on exit", id);
+ 
+ 	return 0;
+ 
+@@ -296,6 +309,8 @@
+ 	int ret;
+ 
+ 	DBG("id=%d", id);
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d bridge pre_enable enter bonded=%d master=%d",
++		id, is_bonded_dsi, IS_MASTER_DSI_LINK(id));
+ 
+ 	/* Do nothing with the host if it is slave-DSI in case of bonded DSI */
+ 	if (is_bonded_dsi && !IS_MASTER_DSI_LINK(id))
+@@ -314,6 +329,7 @@
+ 	}
+ 	dev_info(&msm_dsi->pdev->dev,
+ 		 "bridge pre-enable: DSI hosts powered, video deferred\n");
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d bridge pre_enable exit", id);
+ 
+ 	return;
+ }
+@@ -328,6 +344,7 @@
+ 	int ret;
+ 
+ 	DBG("id=%d", id);
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d bridge enable enter", id);
+ 
+ 	/* Do nothing with the host if it is slave-DSI in case of bonded DSI */
+ 	if (is_bonded_dsi && !IS_MASTER_DSI_LINK(id))
+@@ -369,6 +386,7 @@
+ 	}
+ 	dev_info(&msm_dsi->pdev->dev,
+ 		 "bridge enable: DSI video mode enabled\n");
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d bridge enable exit", id);
+ }
+ 
+ void msm_dsi_manager_tpg_enable(void)
+@@ -394,6 +412,7 @@
+ 	int ret;
+ 
+ 	DBG("id=%d", id);
++	TW220_DSI_STAGE(&msm_dsi->pdev->dev, "dsi%d post_disable enter", id);
+ 
+ 	/*
+ 	 * Do nothing with the host if it is slave-DSI in case of bonded DSI.
+diff -ruN /tmp/tw220-006-base/drivers/gpu/drm/msm/msm_atomic.c /tmp/tw220-006/drivers/gpu/drm/msm/msm_atomic.c
+--- a/drivers/gpu/drm/msm/msm_atomic.c	2026-11-13 00:57:44
++++ b/drivers/gpu/drm/msm/msm_atomic.c	2026-11-13 00:57:44
+@@ -6,6 +6,7 @@
+ 
+ #include <drm/drm_atomic_uapi.h>
+ #include <drm/drm_vblank.h>
++#include <linux/ktime.h>
+ 
+ #include "msm_atomic_trace.h"
+ #include "msm_drv.h"
+@@ -220,6 +221,9 @@
+ 	bool async = can_do_async(state, &async_crtc);
+ 
+ 	trace_msm_atomic_commit_tail_start(async, crtc_mask);
++	dev_info(dev->dev,
++		 "TW220-STAGE nsec=%llu atomic_commit_tail begin crtc_mask=0x%x async=%d\n",
++		 (unsigned long long)ktime_get_ns(), crtc_mask, async);
+ 
+ 	kms->funcs->enable_commit(kms);
+ 
+@@ -244,9 +248,21 @@
+ 	/*
+ 	 * Push atomic updates down to hardware:
+ 	 */
++	dev_info(dev->dev,
++		 "TW220-STAGE nsec=%llu atomic modeset disables begin\n",
++		 (unsigned long long)ktime_get_ns());
+ 	drm_atomic_helper_commit_modeset_disables(dev, state);
++	dev_info(dev->dev,
++		 "TW220-STAGE nsec=%llu atomic planes begin\n",
++		 (unsigned long long)ktime_get_ns());
+ 	drm_atomic_helper_commit_planes(dev, state, 0);
++	dev_info(dev->dev,
++		 "TW220-STAGE nsec=%llu atomic modeset enables begin\n",
++		 (unsigned long long)ktime_get_ns());
+ 	drm_atomic_helper_commit_modeset_enables(dev, state);
++	dev_info(dev->dev,
++		 "TW220-STAGE nsec=%llu atomic modeset enables done\n",
++		 (unsigned long long)ktime_get_ns());
+ 
+ 	if (async) {
+ 		struct msm_pending_timer *timer =
+@@ -321,4 +337,7 @@
+ 	drm_atomic_helper_cleanup_planes(dev, state);
+ 
+ 	trace_msm_atomic_commit_tail_finish(async, crtc_mask);
++	dev_info(dev->dev,
++		 "TW220-STAGE nsec=%llu atomic_commit_tail done\n",
++		 (unsigned long long)ktime_get_ns());
+ }
+diff -ruN /tmp/tw220-006-base/drivers/gpu/drm/msm/msm_drv.c /tmp/tw220-006/drivers/gpu/drm/msm/msm_drv.c
+--- a/drivers/gpu/drm/msm/msm_drv.c	2026-11-13 00:55:27
++++ b/drivers/gpu/drm/msm/msm_drv.c	2026-11-13 00:53:52
+@@ -7,6 +7,7 @@
+ 
+ #include <linux/dma-mapping.h>
+ #include <linux/fault-inject.h>
++#include <linux/ktime.h>
+ #include <linux/debugfs.h>
+ #include <linux/of_address.h>
+ #include <linux/uaccess.h>
+@@ -161,13 +162,22 @@
+ 	if (ret)
+ 		goto err_msm_uninit;
+ 
++	dev_info(dev, "TW220-STAGE nsec=%llu component bind done\n",
++		(unsigned long long)ktime_get_ns());
++
+ 	if (priv->kms_init) {
++		dev_info(dev, "TW220-STAGE nsec=%llu kms_init call\n",
++			(unsigned long long)ktime_get_ns());
+ 		ret = msm_drm_kms_init(dev, drv);
+ 		if (ret)
+ 			goto err_msm_uninit;
+ 	}
+ 
++	dev_info(dev, "TW220-STAGE nsec=%llu drm_dev_register begin\n",
++		(unsigned long long)ktime_get_ns());
+ 	ret = drm_dev_register(ddev, 0);
++	dev_info(dev, "TW220-STAGE nsec=%llu drm_dev_register done ret=%d\n",
++		(unsigned long long)ktime_get_ns(), ret);
+ 	if (ret)
+ 		goto err_msm_uninit;
+ 
+@@ -175,9 +185,14 @@
+ 	if (ret)
+ 		goto err_msm_uninit;
+ 
+-	if (priv->kms_init)
++	if (priv->kms_init) {
++		dev_info(dev, "TW220-STAGE nsec=%llu post_init call\n",
++			(unsigned long long)ktime_get_ns());
+ 		msm_drm_kms_post_init(dev);
++	}
+ 
++	dev_info(dev, "TW220-STAGE nsec=%llu msm_drm_init exit\n",
++		(unsigned long long)ktime_get_ns());
+ 	return 0;
+ 
+ err_msm_uninit:
+@@ -1033,6 +1048,8 @@
+ 
+ static int msm_drm_bind(struct device *dev)
+ {
++	dev_info(dev, "TW220-STAGE nsec=%llu component master bind\n",
++		(unsigned long long)ktime_get_ns());
+ 	return msm_drm_init(dev,
+ 			    msm_gpu_no_components() ?
+ 				    &msm_kms_driver :
+diff -ruN /tmp/tw220-006-base/drivers/gpu/drm/msm/msm_kms.c /tmp/tw220-006/drivers/gpu/drm/msm/msm_kms.c
+--- a/drivers/gpu/drm/msm/msm_kms.c	2026-11-13 00:55:27
++++ b/drivers/gpu/drm/msm/msm_kms.c	2026-11-13 00:53:52
+@@ -6,6 +6,8 @@
+  */
+ 
+ #include <linux/aperture.h>
++#include <linux/ktime.h>
++#include <linux/module.h>
+ #include <linux/kthread.h>
+ #include <linux/sched/mm.h>
+ #include <uapi/linux/sched/types.h>
+@@ -21,6 +23,24 @@
+ #include "msm_kms.h"
+ #include "msm_mmu.h"
+ 
++/*
++ * TW220 takeover diagnostics:
++ *   bit 0: keep the firmware framebuffer (skip aperture conflict removal)
++ *   bit 1: skip automatic DRM client/fbdev modeset
++ *
++ * 0 is the normal driver path.  Values 1..3 are diagnostic only and are
++ * intentionally module parameters so a single kernel can separate firmware
++ * takeover from the first DRM client modeset.
++ */
++static unsigned int takeover_mode;
++module_param_named(takeover_mode, takeover_mode, uint, 0644);
++MODULE_PARM_DESC(takeover_mode,
++	"TW220 diagnostic takeover mode: bit0 keep firmware fb, bit1 skip DRM client modeset");
++
++#define TW220_STAGE(dev, fmt, ...)\
++	dev_info(dev, "TW220-STAGE nsec=%llu " fmt "\n",\
++		(unsigned long long)ktime_get_ns(), ##__VA_ARGS__)
++
+ static const struct drm_mode_config_funcs mode_config_funcs = {
+ 	.fb_create = msm_framebuffer_create,
+ 	.atomic_check = msm_atomic_check,
+@@ -268,18 +288,29 @@
+ 	struct drm_crtc *crtc;
+ 	int ret;
+ 
+-	/* the fw fb could be anywhere in memory */
+-	ret = aperture_remove_all_conflicting_devices(drv->name);
+-	if (ret)
+-		return ret;
++	TW220_STAGE(dev, "kms_init enter takeover_mode=%u", takeover_mode);
+ 
++	/* The fw fb could be anywhere in memory.  Keep it only for diagnostics. */
++	if (takeover_mode & BIT(0)) {
++		TW220_STAGE(dev, "aperture conflict removal skipped (firmware fb kept)");
++		ret = 0;
++	} else {
++		TW220_STAGE(dev, "aperture conflict removal begin");
++		ret = aperture_remove_all_conflicting_devices(drv->name);
++		TW220_STAGE(dev, "aperture conflict removal done ret=%d", ret);
++		if (ret)
++			return ret;
++	}
++
+ 	ret = msm_disp_snapshot_init(ddev);
+ 	if (ret) {
+ 		DRM_DEV_ERROR(dev, "msm_disp_snapshot_init failed ret = %d\n", ret);
+ 		return ret;
+ 	}
+ 
++	TW220_STAGE(dev, "kms component init begin");
+ 	ret = priv->kms_init(ddev);
++	TW220_STAGE(dev, "kms component init done ret=%d", ret);
+ 	if (ret) {
+ 		DRM_DEV_ERROR(dev, "failed to load kms\n");
+ 		goto err_msm_uninit;
+@@ -292,7 +323,9 @@
+ 	ddev->mode_config.helper_private = &mode_config_helper_funcs;
+ 
+ 	kms->dev = ddev;
++	TW220_STAGE(dev, "DPU hw_init begin");
+ 	ret = kms->funcs->hw_init(kms);
++	TW220_STAGE(dev, "DPU hw_init done ret=%d", ret);
+ 	if (ret) {
+ 		DRM_DEV_ERROR(dev, "kms hw init failed: %d\n", ret);
+ 		goto err_msm_uninit;
+@@ -323,15 +356,18 @@
+ 		goto err_msm_uninit;
+ 	}
+ 
++	TW220_STAGE(dev, "MSM IRQ install begin");
+ 	pm_runtime_get_sync(dev);
+ 	ret = msm_irq_install(ddev, kms->irq);
+ 	pm_runtime_put_sync(dev);
++	TW220_STAGE(dev, "MSM IRQ install done ret=%d", ret);
+ 	if (ret < 0) {
+ 		DRM_DEV_ERROR(dev, "failed to install IRQ handler\n");
+ 		goto err_msm_uninit;
+ 	}
+ 
+ 	drm_mode_config_reset(ddev);
++	TW220_STAGE(dev, "kms_init exit");
+ 
+ 	return 0;
+ 
+@@ -383,6 +419,14 @@
+ 	struct msm_drm_private *priv = platform_get_drvdata(pdev);
+ 	struct drm_device *ddev = priv->dev;
+ 
++	TW220_STAGE(dev, "post_init enter");
+ 	drm_kms_helper_poll_init(ddev);
++	TW220_STAGE(dev, "poll init done");
++	if (takeover_mode & BIT(1)) {
++		TW220_STAGE(dev, "DRM client setup skipped (no automatic modeset)");
++		return;
++	}
++	TW220_STAGE(dev, "DRM client setup begin");
+ 	drm_client_setup(ddev, NULL);
++	TW220_STAGE(dev, "DRM client setup returned");
+ }
+diff -ruN /tmp/tw220-006-base/drivers/gpu/drm/sysfb/simpledrm.c /tmp/tw220-006/drivers/gpu/drm/sysfb/simpledrm.c
+--- a/drivers/gpu/drm/sysfb/simpledrm.c	2026-11-13 00:59:50
++++ b/drivers/gpu/drm/sysfb/simpledrm.c	2026-11-13 01:01:25
+@@ -8,6 +8,7 @@
+ #include <linux/of_reserved_mem.h>
+ #include <linux/platform_data/simplefb.h>
+ #include <linux/platform_device.h>
++#include <linux/ktime.h>
+ #include <linux/pm.h>
+ #include <linux/pm_domain.h>
+ #include <linux/regulator/consumer.h>
+@@ -901,6 +902,10 @@
+ 	struct simpledrm_device *sdev;
+ 	struct drm_sysfb_device *sysfb;
+ 	struct drm_device *dev;
++
++	dev_info(&pdev->dev,
++		 "TW220-STAGE nsec=%llu simpledrm probe\n",
++		 (unsigned long long)ktime_get_ns());
+ 	int ret;
+ 
+ 	sdev = simpledrm_device_create(&simpledrm_driver, pdev);
+@@ -921,6 +926,10 @@
+ static void simpledrm_remove(struct platform_device *pdev)
+ {
+ 	struct simpledrm_device *sdev = platform_get_drvdata(pdev);
++
++	dev_info(&pdev->dev,
++		 "TW220-STAGE nsec=%llu simpledrm remove\n",
++		 (unsigned long long)ktime_get_ns());
+ 	struct drm_device *dev = &sdev->sysfb.dev;
+ 
+ 	drm_dev_unplug(dev);

@@ -1,0 +1,10 @@
+[Unit]
+Description=Trigger the TW220 display-manager watchdog 2 minutes after boot
+
+[Timer]
+OnBootSec=2min
+AccuracySec=1s
+Unit=tw220-dm-watchdog.service
+
+[Install]
+WantedBy=timers.target

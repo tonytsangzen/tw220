@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+Date: Tue, 10 Nov 2026 13:20:56 +0800
+Subject: [PATCH 7/9] firmware: qcom_scm: allow ntmer,tw220 in the qseecom
+ allowlist
+
+qcom_scm only registers the qseecom misc device on machines whose
+compatible string is in the allowlist, because it cannot distinguish
+"firmware has no QSEECom interface" from "interface present but broken"
+otherwise.  The TW220's UEFI exposes the same interface as the other
+SC8280XP WoA devices, so add the board to the list; without it
+/dev/qseecom is missing and the firmware-loading userspace never runs.
+
+Signed-off-by: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+---
+ drivers/firmware/qcom/qcom_scm.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/firmware/qcom/qcom_scm.c b/drivers/firmware/qcom/qcom_scm.c
+index 26bf872..8ec91f0 100644
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -2311,6 +2311,7 @@ static const struct of_device_id qcom_scm_qseecom_allowlist[] __maybe_unused = {
+ 	{ .compatible = "microsoft,denali", },
+ 	{ .compatible = "microsoft,romulus13", },
+ 	{ .compatible = "microsoft,romulus15", },
++	{ .compatible = "ntmer,tw220" },
+ 	{ .compatible = "qcom,glymur-crd" },
+ 	{ .compatible = "qcom,hamoa-iot-evk" },
+ 	{ .compatible = "qcom,mahua-crd" },

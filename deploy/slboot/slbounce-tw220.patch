@@ -1,0 +1,206 @@
+# TW220 对上游 slbounce (TravMurav/slbounce @ c090a8c) 的改动，供复现构建。
+# 应用：git clone https://github.com/TravMurav/slbounce .buildlog/slbounce
+#       cd .buildlog/slbounce && git submodule update --init --recursive
+#       git apply /path/to/deploy/slboot/slbounce-tw220.patch
+# 内容：Makefile 改 -fno-pic + paged lds + -e _start（配合 elf2pe 出合规 PE）；
+#       test_main.c 无 LoadOptions 时默认 tcblaunch.exe + 阶段标记；bounce_main.c 阶段标记。
+# 标记变量 Tw220SL (GUID 7d3a91c0-5b21-4e8f-9a66-747732323002)，重启进 Linux 读 efivarfs。
+diff --git a/Makefile b/Makefile
+index b86a1bc..90609d3 100644
+--- a/Makefile
++++ b/Makefile
+@@ -23,7 +23,7 @@ SUBSYSTEM_RT 	= 12	# EFI Runtime driver
+ CFLAGS += \
+ 	-I$(GNUEFI_DIR)/inc/ -I$(GNUEFI_DIR)/inc/$(ARCH) -I$(GNUEFI_DIR)/inc/protocol \
+ 	-I$(SYSREG_INC) -I$(LIBFDT_INC) -Isrc/include \
+-	-fpic -fshort-wchar -fno-stack-protector -ffreestanding \
++	-fno-pic -fshort-wchar -fno-stack-protector -ffreestanding \
+ 	-DCONFIG_$(ARCH) -D__MAKEWITH_GNUEFI -DGNU_EFI_USE_MS_ABI \
+ 	-mstrict-align
+ 
+@@ -37,13 +37,13 @@ endif
+ 
+ LDFLAGS += \
+ 	-Wl,--no-wchar-size-warning \
+-	-e efi_main \
+-	-s -Wl,-Bsymbolic -nostdlib -shared \
++	-e _start \
++	-Wl,-Bsymbolic -nostdlib -shared \
+ 	-L $(GNUEFI_OUT)/lib/ -L $(GNUEFI_OUT)/gnuefi \
+ 
+ LIBS = \
+ 	-lefi -lgnuefi \
+-	-T $(GNUEFI_DIR)/gnuefi/elf_$(ARCH)_efi.lds
++	-T $(GNUEFI_DIR)/gnuefi/elf_aarch64_efi_paged.lds
+ 
+ LIBEFI_A 	:= $(GNUEFI_OUT)/lib/libefi.a
+ LIBGNUEFI_A 	:= $(GNUEFI_OUT)/gnuefi/libgnuefi.a
+diff --git a/src/bounce_main.c b/src/bounce_main.c
+index 944db09..c46f7d5 100644
+--- a/src/bounce_main.c
++++ b/src/bounce_main.c
+@@ -16,6 +16,21 @@
+ #include "arch.h"
+ #include "sl.h"
+ 
++/* TW220 阶段标记（与 slboot/sltest 共用 Tw220SL 变量）：stage<<8 | extra低8位。
++ * 0x30 进入 / 0x31 已在EL2 / 0x32 卷失败 / 0x33 打开tcblaunch失败 / 0x34 sl_install返回 */
++static EFI_GUID tw220_sl_guid = { 0x7d3a91c0, 0x5b21, 0x4e8f,
++	{ 0x9a, 0x66, 0x74, 0x77, 0x32, 0x32, 0x30, 0x02 } };
++
++static void tw220_mark(UINT8 stage, UINT64 extra)
++{
++	UINT64 v = ((UINT64)stage << 8) | (extra & 0xff);
++	uefi_call_wrapper(RT->SetVariable, 5, L"Tw220SL", &tw220_sl_guid,
++			  EFI_VARIABLE_NON_VOLATILE |
++			  EFI_VARIABLE_BOOTSERVICE_ACCESS |
++			  EFI_VARIABLE_RUNTIME_ACCESS,
++			  sizeof(v), &v);
++}
++
+ /**
+  * sl_is_allowed_by_fdt() - Check if dtb is configured for el2.
+  *
+@@ -201,28 +216,33 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
+ 
+ 	InitializeLib(ImageHandle, SystemTable);
+ 	argc = GetShellArgcArgv(ImageHandle, &argv);
++	tw220_mark(0x30, read_currentel().el);
+ 
+ 	Dbg(L"SL-Bounce\n");
+ 	Dbg(L"Running in EL=%d\n", read_currentel().el);
+ 
+ 	if (read_currentel().el != 1) {
+ 		Print(L"Already in EL2!\n\n");
++		tw220_mark(0x31, read_currentel().el);
+ 		return EFI_UNSUPPORTED;
+ 	}
+ 
+ 	volume = GetVolume(ImageHandle);
+ 	if (!volume) {
+ 		Print(L"Getting volume failed.\n");
++		tw220_mark(0x32, 0);
+ 		return EFI_INVALID_PARAMETER;
+ 	}
+ 
+ 	file = FileOpen(volume, L"tcblaunch.exe");
+ 	if (!file) {
+ 		Print(L"Opening file \"tcblaunch.exe\" failed.\n");
++		tw220_mark(0x33, 0);
+ 		return EFI_INVALID_PARAMETER;
+ 	}
+ 
+ 	ret = sl_install(file);
++	tw220_mark(0x34, ret);
+ 	if (EFI_ERROR(ret)) {
+ 		Print(L"Installing SL hook failed with %d\n", ret);
+ 		return ret;
+diff --git a/src/test_main.c b/src/test_main.c
+index 0ff45b5..dcc415a 100644
+--- a/src/test_main.c
++++ b/src/test_main.c
+@@ -12,6 +12,23 @@
+ #include "arch.h"
+ #include "sl.h"
+ 
++/* TW220 阶段标记（与 slrun 共用 Tw220SL 变量）：stage<<8 | extra低8位。
++ * 0x10 进入 / 0x11 已在EL2 / 0x12 argc错 / 0x13 卷失败 / 0x14 打开tcblaunch失败
++ * 0x15 Available返回 / 0x16 Auth返回 / 0x17 即将EBS+Launch / 0x18 数据准备失败
++ * 0x19 GOP失败。EBS 之后不再写变量。 */
++static EFI_GUID tw220_sl_guid = { 0x7d3a91c0, 0x5b21, 0x4e8f,
++	{ 0x9a, 0x66, 0x74, 0x77, 0x32, 0x32, 0x30, 0x02 } };
++
++static void tw220_mark(UINT8 stage, UINT64 extra)
++{
++	UINT64 v = ((UINT64)stage << 8) | (extra & 0xff);
++	uefi_call_wrapper(RT->SetVariable, 5, L"Tw220SL", &tw220_sl_guid,
++			  EFI_VARIABLE_NON_VOLATILE |
++			  EFI_VARIABLE_BOOTSERVICE_ACCESS |
++			  EFI_VARIABLE_RUNTIME_ACCESS,
++			  sizeof(v), &v);
++}
++
+ EFI_STATUS sl_test(EFI_FILE_HANDLE tcblaunch, EFI_HANDLE ImageHandle)
+ {
+ 	EFI_STATUS ret = EFI_SUCCESS;
+@@ -23,6 +40,7 @@ EFI_STATUS sl_test(EFI_FILE_HANDLE tcblaunch, EFI_HANDLE ImageHandle)
+ 	ret = sl_create_data(tcblaunch, &smc_data, &pe_data, &pe_size, &arg_data, &arg_size);
+ 	if (EFI_ERROR(ret)) {
+ 		Print(L"Failed to prepare data for Secure-Launch: %d\n", ret);
++		tw220_mark(0x18, ret);
+ 		return ret;
+ 	}
+ 
+@@ -36,6 +54,7 @@ EFI_STATUS sl_test(EFI_FILE_HANDLE tcblaunch, EFI_HANDLE ImageHandle)
+ 	ret = uefi_call_wrapper(BS->LocateProtocol, 3, &gopGuid, NULL, (void**)&gop);
+ 	if(EFI_ERROR(ret)) {
+ 		Print(L"Unable to locate GOP\n");
++		tw220_mark(0x19, ret);
+ 		return ret;
+ 	}
+ 
+@@ -48,6 +67,7 @@ EFI_STATUS sl_test(EFI_FILE_HANDLE tcblaunch, EFI_HANDLE ImageHandle)
+ 	Print(L" == Available: ");
+ 	smcret = sl_smc(smc_data, SL_CMD_IS_AVAILABLE, pe_data, pe_size, arg_data, arg_size);
+ 	Print(L"0x%x\n", smcret);
++	tw220_mark(0x15, smcret);
+ 	if (smcret) {
+ 		Print(L"This device does not support Secure-Launch.\n");
+ 		return EFI_UNSUPPORTED;
+@@ -64,6 +84,7 @@ EFI_STATUS sl_test(EFI_FILE_HANDLE tcblaunch, EFI_HANDLE ImageHandle)
+ 	Print(L" == Auth: ");
+ 	smcret = sl_smc(smc_data, SL_CMD_AUTH, pe_data, pe_size, arg_data, arg_size);
+ 	Print(L"0x%x\n", smcret);
++	tw220_mark(0x16, smcret);
+ 	if (smcret)
+ 		goto exit_corrupted;
+ 
+@@ -81,6 +102,7 @@ EFI_STATUS sl_test(EFI_FILE_HANDLE tcblaunch, EFI_HANDLE ImageHandle)
+ 	UINTN MemoryMapSize = 1024*512, MapKey, DescriptorSize;
+ 	EFI_MEMORY_DESCRIPTOR *MemoryMap = AllocatePool(MemoryMapSize);
+ 	UINT32 DescriptorVersion;
++	tw220_mark(0x17, 0);
+ 	ret = uefi_call_wrapper(BS->GetMemoryMap, 6, &MemoryMapSize, MemoryMap, &MapKey, &DescriptorSize, &DescriptorVersion);
+ 	ret = uefi_call_wrapper(BS->ExitBootServices, 2, ImageHandle, MapKey);
+ 
+@@ -126,15 +148,23 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
+ 
+ 	Print(L"SL-Bounce\n");
+ 	Print(L"Running in EL=%d\n", read_currentel().el);
++	tw220_mark(0x10, read_currentel().el);
+ 
+ 	if (read_currentel().el != 1) {
+ 		Print(L"Already in EL2!\n\n");
++		tw220_mark(0x11, read_currentel().el);
+ 		return EFI_SUCCESS;
+ 	}
+ 
+ 	if (argc != 2) {
+-		Print(L"Usage: slbounce.efi tcblaunch.exe\n\n");
+-		return EFI_INVALID_PARAMETER;
++		/* GRUB chainloader 不带 LoadOptions，GetShellArgcArgv 返回 -1。
++		 * 本固件对嵌套 LoadImage/StartImage 的镜像 StartImage 会拒
++		 * (EFI_INVALID_PARAMETER，内存装载后缺 device_handle)，所以不再
++		 * 经 slrun 嵌套，直接由 GRUB 链载本镜像并用默认参数。 */
++		static CHAR16 *default_argv[2] = { L"sltest.efi", L"tcblaunch.exe" };
++		argv = default_argv;
++		argc = 2;
++		Print(L"No LoadOptions; defaulting to tcblaunch.exe\n");
+ 	}
+ 
+ 	Print(L"We are %s\n", argv[0]);
+@@ -143,12 +173,14 @@ EFI_STATUS efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
+ 	volume = GetVolume(ImageHandle);
+ 	if (!volume) {
+ 		Print(L"Getting volume failed.\n");
++		tw220_mark(0x13, 0);
+ 		return EFI_INVALID_PARAMETER;
+ 	}
+ 
+ 	file = FileOpen(volume, argv[1]);
+ 	if (!file) {
+ 		Print(L"Opening file failed.\n");
++		tw220_mark(0x14, 0);
+ 		return EFI_INVALID_PARAMETER;
+ 	}
+ 

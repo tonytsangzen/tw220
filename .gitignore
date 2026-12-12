@@ -1,0 +1,71 @@
+# 大体积外部输入（可重新下载/复制，不进版本库）
+/iso/
+/kernel/packages/
+/grub/packages/
+/sign/packages/
+/disk-backup/
+/disk-backup-*/
+
+# 恢复 EFI 程序构建产物（deploy/recovery-efi/ 只提交源码）
+/deploy/recovery-efi/BOOTAA64.EFI
+/deploy/recovery-efi/boot.elf
+/deploy/recovery-efi/*.o
+/deploy/recovery-efi/dtb.bin
+/deploy/recovery-efi/*.sha256
+
+# kernel patches 中间态
+/kernel/patches/*.tmp.patch
+
+# 编译与打包产物
+/kernel/out/
+/deploy/out/
+/deploy/slboot/out/
+/grub/out/
+/sign/out/
+/rootfs/out/
+
+# 内核源码树（约 1.7 GB，来自 Debian linux-source-7.2）
+# 本仓库只跟踪我们自己改动过的那几个文件（已用 git add -f 显式加入），
+# 新增改动后同样需要 `git add -f <path>` 才会被跟踪。
+/kernel/linux-7.2.12/
+
+# firmware/ 全部入库（2026-11-16 起）：原厂子系统固件（Ntmer/tw220，本机唯一一份）
+# + WiFi 两套（ath11k/qca，来自 linux-firmware/EwokOS 副本）+ a660 GPU 固件。
+# 跨 OEM 实验副本（LENOVO/radxa）已移出，需要时从上游 linux-firmware 取。
+# 体积合计约 43 MB，索引与来源见 firmware/README.md，校验见 firmware/SHA256SUMS。
+
+# 桌面素材（壁纸等运行时资源）
+/deploy/assets/
+
+# 签名私钥：绝对不入库
+/sign/keys/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# 现场照片 / 屏幕截图 / 裁剪图
+/diag_*.jpg
+/_*.jpg
+/_*.png
+/stress/shots/
+
+# 压测构建产物与调试/构建日志（可重新生成，含 ACPI dump 等中间产物）
+/stress/build/
+/.buildlog/
+
+# arm64pe 救援盘：只收代码 + 补丁 + config；构建产物与 vendor 预编译件不入库
+/arm64pe/out/
+/arm64pe/vendor/*/Image
+/arm64pe/vendor/*/modules/
+/arm64pe/vendor/*/*.tar.zst
+/arm64pe/vendor/*/*.dtb
+
+# 系统与编辑器杂项
+.DS_Store
+*.log
+*.tmp
+*.swp
+*.swo
+__pycache__/
+*.pyc

@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+Date: Thu, 12 Nov 2026 01:00:49 +0800
+Subject: [PATCH 6/9] wifi: ath11k: derive a stable MAC address from the SoC
+ serial number
+
+On boards where the firmware has no provisioned permanent address (no OTP
+calibration, no PCIe VPD/Device Serial Number) ath11k hands out Qualcomm's
+fallback identity with the test OUI 00:03:7f.  The firmware regenerates it
+on every cold start, so the interface gets a new MAC each boot and DHCP
+reservations / router bindings break.
+
+Derive a deterministic per-board address instead: seed a 64-bit mix with
+the QFPROM serial number from SMEM (SMEM_HW_SW_BUILD_ID, the same value
+Linux exports as /sys/devices/soc0/serial_number), season it with the PCI
+function identity and set the locally-administered bit.  BAR addresses are
+deliberately not used, they may move across a driver reload.  If the serial
+is unprogrammed or secure-blocked (all ones/zero) fall back to the old
+behaviour.
+
+Signed-off-by: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+---
+ drivers/net/wireless/ath/ath11k/mac.c | 74 +++++++++++++++++++++++++++
+ 1 file changed, 74 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+index c1fa42e..4947ef5 100644
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -9,6 +9,9 @@
+ #include <linux/etherdevice.h>
+ #include <linux/bitfield.h>
+ #include <linux/inetdevice.h>
++#include <linux/pci.h>
++#include <linux/soc/qcom/smem.h>
++#include <linux/soc/qcom/socinfo.h>
+ #include <net/if_inet6.h>
+ #include <net/ipv6.h>
+ 
+@@ -10702,6 +10705,69 @@ err:
+ 	return ret;
+ }
+ 
++/* Qualcomm's fallback identity carries the test OUI 00:03:7f. It is valid
++ * enough for the firmware to boot, but it is regenerated on every cold start
++ * when the module has no provisioned permanent address (no OTP calibration,
++ * no PCIe VPD/Device Serial Number). */
++static bool ath11k_mac_addr_generated(const u8 *mac)
++{
++	return mac[0] == 0x00 && mac[1] == 0x03 && mac[2] == 0x7f;
++}
++
++static u64 ath11k_mac_mix64(u64 x)
++{
++	x ^= x >> 30;
++	x *= 0xbf58476d1ce4e5b9ULL;
++	x ^= x >> 27;
++	x *= 0x94d049bb133111ebULL;
++	return x ^ (x >> 31);
++}
++
++#if IS_ENABLED(CONFIG_QCOM_SMEM)
++/* Deterministic per-board fallback for the generated address above: seed the
++ * mix with the SMEM socinfo serial number (QFPROM, the same per-device value
++ * Linux exposes at /sys/devices/soc0/serial_number) and season it with the
++ * PCI function identity, mirroring the EwokOS q8b WLAN driver. BAR addresses
++ * are deliberately not used: a stop/start cycle may move them. */
++static int ath11k_mac_derive_from_cpuid(struct ath11k_base *ab, u8 *mac)
++{
++	const struct socinfo *info;
++	size_t size = 0;
++	u64 seed, h;
++	int i;
++
++	info = qcom_smem_get(QCOM_SMEM_HOST_ANY, SMEM_HW_SW_BUILD_ID, &size);
++	if (IS_ERR(info) || size < offsetofend(typeof(*info), serial_num))
++		return -ENOENT;
++
++	seed = le32_to_cpu(info->serial_num);
++	/* all-ones/zero means the fuse row is secure-blocked or unprogrammed */
++	if (!seed || seed == U32_MAX)
++		return -ENOENT;
++
++	if (dev_is_pci(ab->dev)) {
++		struct pci_dev *pci = to_pci_dev(ab->dev);
++
++		seed = seed * 0x100000001b3ULL ^
++		       ((u64)pci->bus->number << 24 |
++			(u64)(pci->devfn >> 3) << 8 |
++			(pci->devfn & 7));
++	}
++
++	h = ath11k_mac_mix64(seed ^ 0x51423842574c414eULL);
++	for (i = 0; i < ETH_ALEN; i++)
++		mac[i] = h >> (i * 8);
++	/* locally administered, unicast; disjoint from the 00:03:7f OUI */
++	mac[0] = (mac[0] & 0xfc) | 0x02;
++	return 0;
++}
++#else
++static int ath11k_mac_derive_from_cpuid(struct ath11k_base *ab, u8 *mac)
++{
++	return -EOPNOTSUPP;
++}
++#endif
++
+ int ath11k_mac_register(struct ath11k_base *ab)
+ {
+ 	struct ath11k *ar;
+@@ -10723,6 +10789,14 @@ int ath11k_mac_register(struct ath11k_base *ab)
+ 
+ 	device_get_mac_address(ab->dev, mac_addr);
+ 
++	/* A real module address or an explicit DT local-mac-address wins;
++	 * only replace the firmware-generated one with the stable derivation. */
++	if (is_zero_ether_addr(mac_addr) &&
++	    ath11k_mac_addr_generated(ab->mac_addr) &&
++	    !ath11k_mac_derive_from_cpuid(ab, mac_addr))
++		ath11k_info(ab, "firmware MAC %pM is generated; using derived %pM\n",
++			    ab->mac_addr, mac_addr);
++
+ 	for (i = 0; i < ab->num_radios; i++) {
+ 		pdev = &ab->pdevs[i];
+ 		ar = pdev->ar;

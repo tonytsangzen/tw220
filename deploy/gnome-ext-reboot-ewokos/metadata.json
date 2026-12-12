@@ -1,0 +1,7 @@
+{
+  "uuid": "reboot-ewokos@tw220.local",
+  "name": "Reboot to EwokOS (TW220)",
+  "description": "Adds a 'Reboot to EwokOS' entry to the power dropdown in quick settings. One-shot boot via ESP grubenv; the existing confirmation dialog handles the actual reboot.",
+  "shell-version": ["50"],
+  "version": 4
+}

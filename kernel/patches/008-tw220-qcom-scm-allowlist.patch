@@ -1,0 +1,15 @@
+tw220: qcom_scm qseecom allowlist 增加 ntmer,tw220
+
+TW220 的 QSEE/qseecom 客户端走 qcom_scm allowlist;上游列表没有该
+机型 compatible(qcom,glymur-crd 锚点前插入),补上。
+---
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -2311,6 +2311,7 @@
+ 	{ .compatible = "microsoft,denali", },
+ 	{ .compatible = "microsoft,romulus13", },
+ 	{ .compatible = "microsoft,romulus15", },
++	{ .compatible = "ntmer,tw220" },
+ 	{ .compatible = "qcom,glymur-crd" },
+ 	{ .compatible = "qcom,hamoa-iot-evk" },
+ 	{ .compatible = "qcom,mahua-crd" },

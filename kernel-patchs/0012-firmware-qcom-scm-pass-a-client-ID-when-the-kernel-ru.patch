@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+Date: Sun, 22 Nov 2026 23:50:00 +0800
+Subject: [PATCH] firmware: qcom: scm: pass a client ID when the kernel runs at
+ EL2
+
+Register a7 of an SMC carries the SMCCC client ID.  Under QHEE or Gunyah
+the hypervisor fills it in for the HLOS VM.  When Linux itself runs at EL2
+(no hypervisor, e.g. after Secure Launch) nobody does and the ID stays 0, which
+SMCCC reserves for the hypervisor itself.  QSEE calls with
+buffer arguments are then refused with SMC error -8 even though the buffer
+lies in an SHM bridge owned by HLOS:
+
+  qcom_scm firmware:scm: qseecom: scm call failed with error -22
+  qcom_qseecom qcom_qseecom: probe with driver qcom_qseecom failed with error -22
+
+so uefisecapp is unreachable, there are no EFI variables, and rtc-pm8xxx,
+which reads its offset from one, never probes.
+
+Measured on the Ntmer TW220 (SC8280XP, TZ.XF.5.13) with raw SMCs at EL2: the
+QSEE app lookup returns -8 with a7 = 0 and succeeds with any non-zero a7;
+SHM bridge creation and the QSEECOM version query work either way.
+
+Identify as the HLOS VM whenever the kernel is in hyp mode.
+
+Signed-off-by: tonytsangzen <30784686+tonytsangzen@users.noreply.github.com>
+---
+ drivers/firmware/qcom/qcom_scm-smc.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/firmware/qcom/qcom_scm-smc.c b/drivers/firmware/qcom/qcom_scm-smc.c
+--- a/drivers/firmware/qcom/qcom_scm-smc.c
++++ b/drivers/firmware/qcom/qcom_scm-smc.c
+@@ -14,6 +14,8 @@
+ #include <linux/arm-smccc.h>
+ #include <linux/dma-mapping.h>
+ 
++#include <asm/virt.h>
++
+ #include "qcom_scm.h"
+ 
+ /**
+@@ -42,15 +44,25 @@
+ 			       struct arm_smccc_res *res)
+ {
+ 	unsigned long a0 = smc->args[0];
++	unsigned long a7 = smc->args[7];
+ 	struct arm_smccc_quirk quirk = { .id = ARM_SMCCC_QUIRK_QCOM_A6 };
+ 
+ 	quirk.state.a6 = 0;
+ 
++	/*
++	 * a7 carries the SMCCC client ID, which a hypervisor fills in for its
++	 * guests. With the kernel itself at EL2 it stays 0, the ID of the
++	 * hypervisor, and TrustZone then refuses buffer arguments of QSEE calls
++	 * even when they lie in an SHM bridge. Identify as the HLOS VM instead.
++	 */
++	if (is_kernel_in_hyp_mode())
++		a7 = QCOM_SCM_VMID_HLOS;
++
+ 	do {
+ 		trace_scm_smc_request(a0, smc);
+ 		arm_smccc_smc_quirk(a0, smc->args[1], smc->args[2],
+ 				    smc->args[3], smc->args[4], smc->args[5],
+-				    quirk.state.a6, smc->args[7], res, &quirk);
++				    quirk.state.a6, a7, res, &quirk);
+ 
+ 		if (res->a0 == QCOM_SCM_INTERRUPTED)
+ 			a0 = res->a0;
+-- 
+2.47.3

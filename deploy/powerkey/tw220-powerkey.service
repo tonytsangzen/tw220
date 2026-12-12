@@ -1,0 +1,20 @@
+[Unit]
+Description=TW220 power-key handler (short press=suspend, long press 1.5s=shutdown dialog)
+Documentation=file:/usr/local/bin/tw220-powerkey.py
+After=systemd-logind.service
+Wants=systemd-logind.service
+
+[Service]
+Type=simple
+# systemd-inhibit holds a handle-power-key BLOCK inhibitor for the daemon's
+# lifetime, so logind never acts on the power key (no logind restart needed,
+# independent of whether GNOME keeps its own inhibitor). GNOME is set to
+# power-button-action='nothing' so gnome-shell/gsd also stay silent.
+ExecStart=/usr/bin/systemd-inhibit --what=handle-power-key --who=tw220-powerkey --why="TW220 custom power-key handler" --mode=block /usr/bin/python3 /usr/local/bin/tw220-powerkey.py
+Restart=always
+RestartSec=2
+# Reads /dev/input/event6 (pmic_pwrkey), which is root:input with no user ACL.
+# Actions: systemctl suspend (short) / gnome-session-quit in user session (long).
+
+[Install]
+WantedBy=multi-user.target

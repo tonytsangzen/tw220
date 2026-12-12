@@ -1,0 +1,92 @@
+#!/bin/busybox sh
+# TW220 Recovery initramfs 的 /init
+#
+# 设计前提：recovery 是 rootfs（sda5）挂了/救不回来时用的，
+# 所以**任何东西都不能依赖挂载 rootfs**。Wi-Fi 所需的
+# 内核模块 / WCN6855 固件 / wpa_supplicant+iw 全部打包在本 initrd 内。
+#
+# 启动后：自动 modprobe ath11k_pci 让 wlan0 出现，然后落一个 busybox shell，
+# 现场用 `wifi scan` / `wifi join SSID PSK` 联网。
+
+export PATH=/bin
+busybox --install -s /bin 2>/dev/null
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mount -t tmpfs tmpfs /tmp 2>/dev/null
+mount -t tmpfs tmpfs /run 2>/dev/null
+mount -t debugfs none /sys/kernel/debug 2>/dev/null
+mkdir -p /tmp/wpa_ctrl
+
+MODVER=$(uname -r)
+
+echo
+echo "=================================================="
+echo " TW220 Recovery shell    kernel $MODVER"
+echo "=================================================="
+echo " cmdline: $(cat /proc/cmdline 2>/dev/null)"
+
+echo
+echo " 块设备："
+cat /proc/partitions 2>/dev/null | sed -n '3,$p' | sed 's/^/   /'
+
+# ---- 恢复模式（EFI 恢复程序以 recovery_mode=keephome|full 启动时） --------
+# 恢复流程全部在 /bin/recovery-run：定位分区 → 挂 RECOVERY → 镜像哈希预校验
+# → 写 rootfs(+保留 /home) + resize2fs → 写 BOOT → 校验 → 重启。
+# 任何失败落交互 shell；成功后自动重启。
+if grep -q 'recovery_mode=' /proc/cmdline 2>/dev/null; then
+    MODE=$(sed -n 's/.*recovery_mode=\([a-z]*\).*/\1/p' /proc/cmdline)
+    [ "$MODE" = keephome ] || MODE=full
+    echo
+    echo "=================================================="
+    echo " 离线恢复模式：$MODE"
+    echo "=================================================="
+    if sh /bin/recovery-run "$MODE"; then
+        echo
+        echo " 5 秒后自动重启（Ctrl-C 取消）..."
+        sleep 5
+        reboot -f
+        exec /bin/sh
+    fi
+    echo
+    echo " 恢复流程失败——落入交互 shell 手动排查（数据源在 /mnt/rec）。"
+    exec /bin/sh
+fi
+
+# ---- Wi-Fi（自包含，不依赖 rootfs） --------------------------------------
+echo
+echo " Wi-Fi："
+if [ -d "/lib/modules/$MODVER" ]; then
+    modprobe ath11k_pci 2>/tmp/modprobe.err
+    # 等设备节点出现（固件加载 + MHI 握手要几秒）
+    i=0
+    while [ "$i" -lt 40 ]; do
+        ls /sys/class/net 2>/dev/null | grep -q '^wl' && break
+        i=$((i + 1))
+        sleep 0.25 2>/dev/null || sleep 1
+    done
+    IF=$(ls /sys/class/net 2>/dev/null | grep '^wl' | head -1)
+    if [ -n "$IF" ]; then
+        echo "   网卡 $IF 已就绪（ath11k_pci + WCN6855 固件来自 initrd）"
+        echo "   联网: wifi scan  →  wifi join SSID 密码  →  ifconfig $IF"
+        dmesg 2>/dev/null | grep -i ath11k | tail -3 | sed 's/^/   /'
+    else
+        echo "   没起来（wlan* 未出现）。现场排查："
+        echo "     dmesg | grep -iE 'ath11k|mhi|qmi|firmware' | tail -20"
+        [ -s /tmp/modprobe.err ] && sed 's/^/     modprobe: /' /tmp/modprobe.err
+    fi
+else
+    echo "   initrd 里没有 $MODVER 的模块目录，跳过（不是 wifi 版 initrd？）"
+fi
+
+echo
+echo " 常用挂载示例："
+echo "   mkdir -p /mnt/root"
+echo "   mount -o ro /dev/sda5 /mnt/root    # TW220ROOT (ext4)"
+echo "   mount /dev/sda2 /mnt/esp           # SYSTEM   (vfat)"
+echo
+echo " 退出/重启： poweroff -f    reboot -f"
+echo
+
+exec /bin/sh

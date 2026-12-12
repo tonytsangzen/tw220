@@ -1,0 +1,22 @@
+[Unit]
+# TW220 显示 + Adreno 690：msm KMS 直接驱动内屏（DPU + 双 DSI + Sharp N1 面板），
+# GPU 与显示同在一个 DRM 设备上，桌面零拷贝 scanout。
+# 2026-11-20 起取代原来的「simpledrm 显示 + separate_gpu_kms=1 render-only GPU +
+# Mesa kmsro CPU 拷贝」方案——当初绕开 msm 显示的两个问题都已修掉：
+#   右半屏冻结  → kernel/patches/013（7nm PHY 使能时补写 PLL bias mux）
+#   面板初始化后不亮 → 面板驱动先拉高 blen/blreg（DDIC 供电使能）再 reset + DCS
+# cmdline 的 modprobe.blacklist=msm 仍然保留：由本服务在 display-manager 之前加载 msm，
+# 避免 gdm 先起在 simpledrm 上、随后被 msm 接管踢掉。
+Description=TW220 display and Adreno GPU (msm KMS)
+After=local-fs.target systemd-udev-trigger.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# 面板要等第二个 DSI host 注册后才能 probe（-EPROBE_DEFER，走异步重试），
+# 所以 modprobe 返回时 KMS 设备未必就绪，等 DSI connector 出现再放行 display-manager。
+ExecStart=/bin/sh -c 'modprobe msm || exit 1; for i in $(seq 100); do ls /sys/class/drm/card*-DSI-1 >/dev/null 2>&1 && exit 0; sleep 0.1; done; exit 1'
+
+[Install]
+WantedBy=graphical.target

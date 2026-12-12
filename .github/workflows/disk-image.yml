@@ -1,0 +1,199 @@
+# TW220 CI 磁盘镜像：新版本 tag 触发，arm64 原生 runner 上编译内核/GRUB/rootfs，
+# 组装整盘 GPT 镜像（.img.xz），balenaEtcher 直接刷写。
+#
+# 自包含边界（见 README「CI 磁盘镜像」节）：
+#   - 默认 EL1（tcblaunch.exe 非公开输入，不进 CI）
+#   - EWOKOS / RECOVERY 为空占位分区；菜单用 deploy/tw220-grub-menu-ci.cfg
+#   - shim/MokManager 取 Ubuntu shim-signed 包（Canonical 签名；本机兼容性需实机验证）
+#   - MOK 密钥每次构建临时生成，MOK.der 随镜像发布供 enroll
+#   - rootfs 默认密码 tw220（可用仓库 secret IMAGE_PASSWORD 覆盖），GDM 自动登录 tw220
+name: disk-image
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      image_size_gb:
+        description: '镜像大小（GiB，LINUX 分区拿剩余空间）'
+        default: '27'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: disk-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+  KERNEL_DEB_URL: https://deb.debian.org/debian/pool/main/l/linux/linux-source-7.2_7.2.12-1~bpo13+1_all.deb
+  KERNEL_DEB_SHA: 73ca6c22599ba411ab3179642d33501ca2c90174e13c3c8d86e996ea1cbf2a8f
+  GRUB_URL: https://ftp.gnu.org/gnu/grub/grub-2.14.tar.xz
+  GRUB_SHA: bc8d3c73535b8838d8c8e2654d73edc4e6ae8c8acdb45d5df5dc9a1547446d43
+  UBUNTU_BASE_URL: https://cdimage.ubuntu.com/ubuntu-base/releases/26.04.1/release/ubuntu-base-26.04.1-base-arm64.tar.gz
+  UBUNTU_BASE_SHA: 5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd
+  IMAGE_SIZE_GB: ${{ github.event.inputs.image_size_gb || '27' }}
+
+jobs:
+  disk-image:
+    runs-on: ubuntu-24.04-arm   # arm64 原生（公开仓库免费），内核/chroot 免交叉编译
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev cpio kmod rsync \
+            xz-utils zstd libncurses-dev pkgconf gawk gettext autopoint texinfo patch \
+            libfreetype-dev fonts-dejavu-core fonts-droid-fallback \
+            sbsigntool efitools dosfstools e2fsprogs gdisk busybox-static \
+            python3 curl dpkg-dev
+          df -h /
+
+      - name: 内核（源码 + 补丁 + 编译 + 模块包）
+        run: |
+          curl -fL --retry 3 -o /var/tmp/linux-source.deb "$KERNEL_DEB_URL"
+          echo "$KERNEL_DEB_SHA  /var/tmp/linux-source.deb" | sha256sum -c -
+          dpkg -x /var/tmp/linux-source.deb /var/tmp/lsrc
+          bash kernel/build-scripts/prepare-source.sh
+          JOBS=$(nproc) bash kernel/build-scripts/build.sh
+          make -C /var/tmp/linux-7.2.12 O=/var/tmp/kbuild ARCH=arm64 \
+            INSTALL_MOD_PATH=/var/tmp/kinstall-0012 modules_install
+          mkdir -p kernel/out/dtb-qcom
+          tar -czf kernel/out/modules-7.2.12.tar.gz -C /var/tmp/kinstall-0012/lib/modules 7.2.12
+          cp /var/tmp/kbuild/arch/arm64/boot/Image kernel/out/Image
+          cp /var/tmp/kbuild/arch/arm64/boot/dts/qcom/sc8280xp-ntmer-tw220.dtb kernel/out/dtb-qcom/
+          # 释放空间：源码/构建树不再需要（产物已留 kernel/out）
+          rm -rf /var/tmp/linux-7.2.12 /var/tmp/kbuild /var/tmp/kinstall-0012 /var/tmp/lsrc /var/tmp/linux-source.deb
+          df -h /
+
+      - name: GRUB 工具链
+        run: |
+          mkdir -p grub/packages
+          curl -fL --retry 3 -o grub/packages/grub-2.14.tar.xz "$GRUB_URL"
+          echo "$GRUB_SHA  grub/packages/grub-2.14.tar.xz" | sha256sum -c -
+          tar -xf grub/packages/grub-2.14.tar.xz -C /var/tmp
+          CFG_IN="$GITHUB_WORKSPACE/deploy/tw220-grub.cfg" OUT="$GITHUB_WORKSPACE/grub/out" \
+            bash grub/build-scripts/build-grub.sh
+          rm -rf /var/tmp/grub-2.14 /var/tmp/grub-inst /var/tmp/grub-root grub/packages
+          # 菜单字体（build-grub-efi.sh 注释里的 grub-mkfont 命令）
+          mkdir -p /var/tmp/grub-tc deploy/assets/grub-fonts
+          tar -xzf grub/out/grub-arm64-efi-toolchain.tar.gz -C /var/tmp/grub-tc
+          /var/tmp/grub-tc/bin/grub-mkfont -s 32 -r "0x20-0x7e,0x2190-0x21ff,0x2500-0x25ff" \
+            -o deploy/assets/grub-fonts/menu-32.pf2 /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
+          /var/tmp/grub-tc/bin/grub-mkfont -s 32 -r "0x5168-0x5168,0x5b89-0x5b89,0x6a21-0x6a21,0x5f0f-0x5f0f" \
+            -o deploy/assets/grub-fonts/cjk-32.pf2 /usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf
+
+      - name: MOK 密钥 + GRUB EFI + 内核签名 + 救援 initrd
+        run: |
+          OUT_DIR="$GITHUB_WORKSPACE/sign/keys" FORCE=1 bash sign/build-scripts/gen-mok-key.sh
+          bash deploy/build-scripts/build-grub-efi.sh
+          bash sign/build-scripts/sign-efi.sh "$GITHUB_WORKSPACE/kernel/out/Image" "$GITHUB_WORKSPACE/deploy/out/Image"
+          WIFI=0 MODTAR="$GITHUB_WORKSPACE/kernel/out/modules-7.2.12.tar.gz" \
+            FWDIR="$GITHUB_WORKSPACE/firmware" bash deploy/build-scripts/build-initramfs.sh
+
+      - name: shim / MokManager（Ubuntu shim-signed）
+        run: |
+          mkdir -p /var/tmp/shim-pkg && cd /var/tmp/shim-pkg
+          apt-get download shim-signed
+          dpkg -x shim-signed_*.deb /var/tmp/shim-pkg
+          ls -l /var/tmp/shim-pkg/usr/lib/shim/shimaa64.efi.signed /var/tmp/shim-pkg/usr/lib/shim/mmaa64.efi.signed
+
+      - name: Ubuntu 26.04 rootfs（00→40）
+        env:
+          TW220_PASS: ${{ secrets.IMAGE_PASSWORD || 'tw220' }}
+        run: |
+          curl -fL --retry 3 -o /var/tmp/ubuntu-base-26.04.1-base-arm64.tar.gz "$UBUNTU_BASE_URL"
+          echo "$UBUNTU_BASE_SHA  /var/tmp/ubuntu-base-26.04.1-base-arm64.tar.gz" | sha256sum -c -
+          U=rootfs/build-scripts/ubuntu-2604
+          COMMON="BASE_TARBALL=/var/tmp/ubuntu-base-26.04.1-base-arm64.tar.gz MIRROR=http://ports.ubuntu.com/ubuntu-ports MODTAR=$GITHUB_WORKSPACE/kernel/out/modules-7.2.12.tar.gz"
+          sudo env $COMMON TW220_PASS="$TW220_PASS" bash $U/00-chroot-env.sh
+          sudo env $COMMON bash $U/10-install-desktop.sh
+          sudo env $COMMON TW220_PASS="$TW220_PASS" bash $U/20-configure-system.sh
+          sudo env $COMMON bash $U/25-gnome-session.sh
+          sudo env $COMMON bash $U/30-kernel-modules.sh
+          sudo env $COMMON bash $U/40-package-rootfs.sh
+          # 释放空间：chroot 与模块包已进 tar，不再需要
+          sudo rm -rf /var/tmp/u2604
+          rm -f kernel/out/modules-7.2.12.tar.gz /var/tmp/ubuntu-base-26.04.1-base-arm64.tar.gz
+          sudo apt-get clean
+          df -h /
+
+      - name: 组装磁盘镜像
+        run: |
+          sudo env \
+            SHIM_EFI=/var/tmp/shim-pkg/usr/lib/shim/shimaa64.efi.signed \
+            MM_EFI=/var/tmp/shim-pkg/usr/lib/shim/mmaa64.efi.signed \
+            TC=/var/tmp/grub-tc IMAGE_SIZE_GB="$IMAGE_SIZE_GB" DROP_ROOTFS_TAR=1 \
+            bash deploy/build-scripts/make-disk-image.sh "$GITHUB_WORKSPACE/deploy/out/tw220-disk.img"
+          df -h /
+
+      - name: 整理发布文件
+        id: dist
+        run: |
+          VER="${GITHUB_REF_NAME:-manual-$(date +%Y%m%d-%H%M%S)}"
+          mkdir -p deploy/out/dist
+          mv deploy/out/tw220-disk.img.xz "deploy/out/dist/tw220-disk-$VER.img.xz"
+          ( cd deploy/out/dist && sha256sum "tw220-disk-$VER.img.xz" > "tw220-disk-$VER.img.xz.sha256" )
+          cp sign/keys/MOK.der deploy/out/dist/MOK.der
+          cat > deploy/out/dist/FLASH-README.txt <<EOF
+          TW220 磁盘镜像 $VER（CI 构建，EL1 默认）
+
+          刷写（balenaEtcher）：
+            1. 设备 NVMe 盘经 USB 盒子接电脑（刷写会抹掉整盘，先备份！）
+            2. Etcher → Flash from file → 选 tw220-disk-$VER.img.xz（无需解压）
+            3. 选目标盘 → Flash；刷完装回设备开机
+
+          首次启动：
+            - 默认进 Ubuntu 26.04 GNOME（GDM 自动登录 tw220）；
+              用户 tw220 / root 密码默认 tw220（若 CI 配了 IMAGE_PASSWORD secret 则以其为准），
+              登录后请立即修改：passwd
+            - Secure Boot 开启时需 enroll 随附 MOK.der：
+              mokutil --import MOK.der → 重启进 MokManager 确认；
+              或固件 Boot From File 选 EFI/tw220-enroll/shimaa64.efi 走 enroll 链。
+              本镜像用 CI 临时 MOK 签名；shim 为 Ubuntu shim-signed（本机兼容性待实机验证；
+              设备 SecureBoot=0/SetupMode=1 时未签名链也可直接启动）。
+
+          占位分区（与 disk-layout.conf 布局一致，UUID 沿用）：
+            - EWOKOS(p3) 空：原厂系统不入库；需要时从原厂备份铺回 + 换主菜单
+            - RECOVERY(p5) 空：在 arm64 构建机上跑 recovery-build.sh 填充离线恢复镜像
+            - 默认 EL1（无 EL2/KVM）：tcblaunch.exe 为非公开输入；需要 EL2 时按
+              deploy/README §18 在设备上部署 EL2 链并换回主菜单
+
+          校验：sha256sum -c tw220-disk-$VER.img.xz.sha256
+          EOF
+          SZ=$(stat -c%s "deploy/out/dist/tw220-disk-$VER.img.xz")
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          if [ "$SZ" -lt 2147483648 ]; then echo "image_fits_release=true" >> "$GITHUB_OUTPUT"; else echo "image_fits_release=false" >> "$GITHUB_OUTPUT"; fi
+          ls -l deploy/out/dist
+
+      - name: 上传 artifact（镜像 + 校验 + MOK + 刷写说明）
+        uses: actions/upload-artifact@v4
+        with:
+          name: tw220-disk-image-${{ steps.dist.outputs.ver }}
+          path: deploy/out/dist/
+          retention-days: 90
+          compression-level: 0   # .img.xz 已压缩，不再二次压缩
+
+      - name: Release（tag 触发时；小文件）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            deploy/out/dist/*.sha256
+            deploy/out/dist/MOK.der
+            deploy/out/dist/FLASH-README.txt
+          body: |
+            TW220 CI 磁盘镜像（EL1 默认，Ubuntu 26.04 GNOME）。
+            刷写与首启说明见 FLASH-README.txt；镜像超过 Release 附件 2GB 上限时
+            从本次运行的 artifact 下载（tw220-disk-image-*）。
+            balenaEtcher 可直接刷 .img.xz。
+
+      - name: Release 附镜像（<2GB 时）
+        if: startsWith(github.ref, 'refs/tags/v') && steps.dist.outputs.image_fits_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: deploy/out/dist/*.img.xz

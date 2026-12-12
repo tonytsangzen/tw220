@@ -1,0 +1,130 @@
+#!/bin/busybox sh
+# /bin/recovery-run —— 离线恢复的执行端。
+#
+# 被 EFI 恢复程序以 recovery_mode=keephome|full 启动的恢复内核调用（initramfs
+# 的 /init 分发进来）。所有数据来自 RECOVERY 分区（FAT32，离线生成）：
+#   /rootfs.img.gz   紧凑 ext4 镜像（= 新 LINUX 分区头部，写入后 resize2fs 撑满）
+#   /boot.img.gz     BOOT 分区原始镜像（gzip）
+#   /sha256sums.txt  两个镜像的哈希（写入前先校验，坏镜像绝不落盘）
+#
+# mode=keephome：恢复前把旧 rootfs 的 /home 打包进 tmpfs，写入新 rootfs 后还原。
+# mode=full   ：整盘覆盖。
+#
+# 任何一步失败都返回非零，由 /init 落交互 shell。
+
+MODE="${1:-full}"
+set -o pipefail
+
+FAIL=0
+say()  { echo "   $*"; }
+step() { echo; echo "== $*"; }
+die()  { echo; echo "!! 失败：$*"; FAIL=1; return 1; }
+
+# ---- 定位分区：优先 /sys/class/block/*/uevent 的 PARTUUID（不依赖 udev） ----
+part_by_uuid() {
+    for d in /sys/class/block/*; do
+        [ -f "$d/uevent" ] || continue
+        grep -q "PARTUUID=$1" "$d/uevent" 2>/dev/null || continue
+        basename "$d"
+        return 0
+    done
+    return 1
+}
+
+step "定位分区（PARTUUID 由 build-initramfs.sh 从 disk-layout.conf 注入）"
+LINUX_DEV=$(part_by_uuid "@LINUX_PARTUUID@") || { die "找不到 LINUX 分区(@LINUX_PARTUUID@)"; exit 1; }
+BOOT_DEV=$(part_by_uuid "@BOOT_PARTUUID@")   || { die "找不到 BOOT 分区(@BOOT_PARTUUID@)"; exit 1; }
+REC_DEV=$(part_by_uuid "@RECOVERY_PARTUUID@") || { die "找不到 RECOVERY 分区(@RECOVERY_PARTUUID@)"; exit 1; }
+say "LINUX=/dev/$LINUX_DEV  BOOT=/dev/$BOOT_DEV  RECOVERY=/dev/$REC_DEV"
+
+step "挂载 RECOVERY（vfat，模块在 initrd 内）"
+modprobe vfat 2>/dev/null
+mkdir -p /mnt/rec
+mount -t vfat "/dev/$REC_DEV" /mnt/rec || { die "挂载 RECOVERY 失败"; exit 1; }
+say "RECOVERY 已挂载"
+
+step "镜像完整性预校验（sha256，约半分钟）"
+( cd /mnt/rec && sha256sum -c sha256sums.txt ) || { die "镜像哈希不符——恢复介质损坏，绝不写入"; exit 1; }
+[ -s /mnt/rec/rootfs.img.gz ] || { die "缺 rootfs.img.gz"; exit 1; }
+[ -s /mnt/rec/boot.img.gz ]   || { die "缺 boot.img.gz"; exit 1; }
+
+# ---- keephome：旧 /home 打进 tmpfs ----
+OLDHOME_TAR=""
+if [ "$MODE" = keephome ]; then
+    step "备份旧 /home 到内存盘（tmpfs）"
+    mkdir -p /mnt/old
+    mount -o ro "/dev/$LINUX_DEV" /mnt/old || { die "挂载旧 rootfs 失败（无法保留 /home）"; exit 1; }
+    HOME_KB=0
+    [ -d /mnt/old/home ] && HOME_KB=$(du -s -k /mnt/old/home | cut -f1)
+    MEM_KB=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+    NEED_KB=$(( HOME_KB * 3 + 1024 * 1024 ))
+    say "旧 /home ${HOME_KB}KB，内存 ${MEM_KB}KB，需 ${NEED_KB}KB"
+    if [ "$HOME_KB" -eq 0 ]; then
+        say "旧 rootfs 没有 /home 内容，跳过备份（等同 full）"
+        MODE=full
+        umount /mnt/old
+    elif [ "$NEED_KB" -gt "$MEM_KB" ]; then
+        umount /mnt/old
+        die "/home 太大放不进内存（$HOME_KB KB）。请先从 Recovery shell 手动导出后再选 full。"
+        exit 1
+    else
+        tar -C /mnt/old -cf /tmp/home.tar home || { die "打包 /home 失败"; exit 1; }
+        umount /mnt/old
+        OLDHOME_TAR=/tmp/home.tar
+        say "/home 已备份到 tmpfs：$(du -h /tmp/home.tar | cut -f1)"
+    fi
+fi
+
+# ---- 写 rootfs 镜像 + resize2fs 撑满分区 ----
+# gunzip 的退出码用状态文件收——后台管道里 dd 会把截断的输入当正常 EOF，
+# 不捕获 gunzip 状态的话，镜像损坏会被静默写半个分区。
+dd_image() { # $1=镜像  $2=目标设备  $3=点号间隔秒
+    ( gunzip -c "$1"; echo $? > /tmp/dd-gz.stat ) | dd "of=$2" bs=4M conv=fsync &
+    local ddpid=$!
+    while kill -0 "$ddpid" 2>/dev/null; do printf '.'; sleep "$3"; done
+    wait "$ddpid" || { echo; die "dd 写入失败"; return 1; }
+    local gz_st
+    gz_st=$(cat /tmp/dd-gz.stat 2>/dev/null || echo 99)
+    [ "$gz_st" = 0 ] || { echo; die "镜像解压失败(gzip 退出码 $gz_st)——写入已中止但不完整"; return 1; }
+    echo
+    say "写入完成"
+}
+
+step "写入 rootfs 镜像到 /dev/$LINUX_DEV（dots=每10秒）"
+dd_image /mnt/rec/rootfs.img.gz "/dev/$LINUX_DEV" 10 || exit 1
+
+step "resize2fs 撑满整个分区"
+resize2fs "/dev/$LINUX_DEV" || { die "resize2fs 失败（rootfs 可用但未撑满）"; }
+step "e2fsck 校验新 rootfs"
+e2fsck -fy "/dev/$LINUX_DEV" || { die "e2fsck 未通过"; exit 1; }
+
+# ---- 还原 /home ----
+if [ -n "$OLDHOME_TAR" ]; then
+    step "还原 /home 到新 rootfs"
+    mkdir -p /mnt/new
+    mount "/dev/$LINUX_DEV" /mnt/new || { die "挂载新 rootfs 失败"; exit 1; }
+    tar -C /mnt/new -xf "$OLDHOME_TAR" || { die "还原 /home 失败"; umount /mnt/new; exit 1; }
+    umount /mnt/new
+    rm -f "$OLDHOME_TAR"
+    say "/home 已还原"
+fi
+
+# ---- 写 BOOT 镜像并校验 ----
+step "写入 BOOT 镜像到 /dev/$BOOT_DEV（dots=每5秒）"
+dd_image /mnt/rec/boot.img.gz "/dev/$BOOT_DEV" 5 || exit 1
+
+step "校验新 BOOT（其 sha256sums.txt 全量核对）"
+mkdir -p /mnt/boot
+mount -t vfat "/dev/$BOOT_DEV" /mnt/boot || { die "挂载新 BOOT 失败"; exit 1; }
+( cd /mnt/boot && sha256sum -c sha256sums.txt ) || { die "BOOT 内容校验失败"; umount /mnt/boot; exit 1; }
+umount /mnt/boot
+
+umount /mnt/rec
+sync
+
+echo
+echo "=================================================="
+echo " 恢复完成（mode=$MODE）。rootfs 已 resize 撑满，"
+echo " BOOT 已按镜像还原并校验通过。"
+echo "=================================================="
+exit 0
