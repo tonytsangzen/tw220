@@ -7,7 +7,7 @@
 #   sign/keys/MOK.der                                  （gen-mok-key.sh）
 #   ROOTFS_TAR（默认 /var/tmp/ubuntu-2604-rootfs.tar.zst，40-package-rootfs.sh 产物）
 #   SHIM_EFI / MM_EFI：shim 与 MokManager EFI（如 Ubuntu shim-signed 包解出的
-#             usr/lib/shim/shimaa64.efi.signed 与 mmaa64.efi.signed）
+#             usr/lib/shim/shimaa64.efi.signed.latest 与 mmaa64.efi，均 Canonical 签名）
 #
 # 布局与 disk-layout.conf 一致（5 分区，UUID 沿用）；EWOKOS/RECOVERY 为空占位分区。
 # 菜单用 deploy/tw220-grub-menu-ci.cfg（EL1 默认，无 Ewokos/EL2/Recovery）。

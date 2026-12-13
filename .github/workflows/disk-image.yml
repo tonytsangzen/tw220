@@ -38,7 +38,7 @@ env:
 jobs:
   disk-image:
     runs-on: ubuntu-24.04-arm   # arm64 原生（公开仓库免费），内核/chroot 免交叉编译
-    timeout-minutes: 180
+    timeout-minutes: 300   # 实测内核全量编译 ~100min（4 核 arm64），加 rootfs/组装留足余量
     steps:
       - uses: actions/checkout@v4
 
@@ -47,7 +47,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev cpio kmod rsync \
-            xz-utils zstd libncurses-dev pkgconf gawk gettext autopoint texinfo patch \
+            xz-utils zstd pigz libncurses-dev pkgconf gawk gettext autopoint texinfo patch \
             libfreetype-dev fonts-dejavu-core fonts-droid-fallback \
             sbsigntool efitools dosfstools e2fsprogs gdisk busybox-static \
             python3 curl dpkg-dev
@@ -63,7 +63,7 @@ jobs:
           make -C /var/tmp/linux-7.2.12 O=/var/tmp/kbuild ARCH=arm64 \
             INSTALL_MOD_PATH=/var/tmp/kinstall-0012 modules_install
           mkdir -p kernel/out/dtb-qcom
-          tar -czf kernel/out/modules-7.2.12.tar.gz -C /var/tmp/kinstall-0012/lib/modules 7.2.12
+          tar -I "pigz -p $(nproc)" -cf kernel/out/modules-7.2.12.tar.gz -C /var/tmp/kinstall-0012/lib/modules 7.2.12
           cp /var/tmp/kbuild/arch/arm64/boot/Image kernel/out/Image
           cp /var/tmp/kbuild/arch/arm64/boot/dts/qcom/sc8280xp-ntmer-tw220.dtb kernel/out/dtb-qcom/
           # 释放空间：源码/构建树不再需要（产物已留 kernel/out）
@@ -100,7 +100,10 @@ jobs:
           mkdir -p /var/tmp/shim-pkg && cd /var/tmp/shim-pkg
           apt-get download shim-signed
           dpkg -x shim-signed_*.deb /var/tmp/shim-pkg
-          ls -l /var/tmp/shim-pkg/usr/lib/shim/shimaa64.efi.signed /var/tmp/shim-pkg/usr/lib/shim/mmaa64.efi.signed
+          # 1.58 起包内不再直接叫 shimaa64.efi.signed：Canonical 签名件是
+          # shimaa64.efi.signed.latest（postinst 经 update-alternatives 选出）；
+          # mmaa64.efi 本身即 Canonical 签名的 MokManager
+          ls -l /var/tmp/shim-pkg/usr/lib/shim/shimaa64.efi.signed.latest /var/tmp/shim-pkg/usr/lib/shim/mmaa64.efi
 
       - name: Ubuntu 26.04 rootfs（00→40）
         env:
@@ -125,8 +128,8 @@ jobs:
       - name: 组装磁盘镜像
         run: |
           sudo env \
-            SHIM_EFI=/var/tmp/shim-pkg/usr/lib/shim/shimaa64.efi.signed \
-            MM_EFI=/var/tmp/shim-pkg/usr/lib/shim/mmaa64.efi.signed \
+            SHIM_EFI=/var/tmp/shim-pkg/usr/lib/shim/shimaa64.efi.signed.latest \
+            MM_EFI=/var/tmp/shim-pkg/usr/lib/shim/mmaa64.efi \
             TC=/var/tmp/grub-tc IMAGE_SIZE_GB="$IMAGE_SIZE_GB" DROP_ROOTFS_TAR=1 \
             bash deploy/build-scripts/make-disk-image.sh "$GITHUB_WORKSPACE/deploy/out/tw220-disk.img"
           df -h /
