@@ -32,11 +32,12 @@ AutomaticLogin=tw220
 AutomaticLoginSession=ubuntu
 EOF
 
-say "GNOME 文本缩放 1.5x（对应 Debian 时代的 144 DPI 观感）"
+say "GNOME 缩放 100%（UI 1x + 文本 1.0）"
 mkdir -p /etc/dconf/db/local.d /etc/dconf/profile
 cat > /etc/dconf/db/local.d/00-tw220-display <<'EOF'
 [org/gnome/desktop/interface]
-text-scaling-factor=1.5
+scaling-factor=uint32 1
+text-scaling-factor=1.0
 EOF
 cat > /etc/dconf/profile/user <<'EOF'
 user-db:user

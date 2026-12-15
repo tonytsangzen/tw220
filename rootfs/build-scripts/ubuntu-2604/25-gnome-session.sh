@@ -48,7 +48,8 @@ EOF
 cat > "$ROOT/etc/dconf/db/local.d/00-tw220" <<'EOF'
 # TW220 默认项（由 25-gnome-session.sh 生成）
 [org/gnome/desktop/interface]
-text-scaling-factor=1.5
+scaling-factor=uint32 1
+text-scaling-factor=1.0
 font-name='Noto Sans 11'
 monospace-font-name='Noto Sans Mono 11'
 [org/gnome/desktop/background]
