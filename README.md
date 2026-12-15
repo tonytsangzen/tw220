@@ -244,8 +244,9 @@ GPT 镜像，产出 `tw220-disk-<版本>.img.xz` + sha256 + `MOK.der` + `FLASH-R
 - shim/MokManager 用 **Ubuntu shim-signed**（Canonical 签名）——本机兼容性**待实机验证**
   （文档记载厂商 shim 16.1 是验证过的；设备 SecureBoot=0/SetupMode=1 时未签名链也能起）
 - MOK 密钥每次构建临时生成：SB 开启时按 FLASH-README enroll 随附的 `MOK.der`
-- 默认用户 `tw220` / root 密码 `tw220`（仓库 secret `IMAGE_PASSWORD` 可覆盖），
+- rootfs 默认用户 `tw220` / root 密码 `tw220`（仓库 secret `IMAGE_PASSWORD` 可覆盖），
   GDM 自动登录；**登录后请立即改密码**
+- 预置 **Chromium** 浏览器（Debian trixie 实 deb + sandbox，非 snap；tw220 默认浏览器）
 - 救援 initrd 为 WIFI=0 最小版（rescue shell 无 wifi 栈）
 
 CI 菜单变体在 `deploy/tw220-grub-menu-ci.cfg`（Ewokos 预置入口 + EL1 Linux，无 EL2/Recovery 项），

@@ -33,6 +33,16 @@ fi
 echo "tw220:$PASS" | chroot "$ROOT" chpasswd
 chroot "$ROOT" usermod -aG sudo,adm,video,render,audio,netdev tw220
 
+say "默认浏览器：Chromium（10 阶段已装）"
+mkdir -p "$ROOT/home/tw220/.config"
+cat > "$ROOT/home/tw220/.config/mimeapps.list" <<'EOF'
+[Default Applications]
+x-scheme-handler/http=chromium.desktop
+x-scheme-handler/https=chromium.desktop
+text/html=chromium.desktop
+EOF
+chroot "$ROOT" chown -R tw220:tw220 /home/tw220/.config
+
 say "locale（zh_CN.UTF-8 + en_US.UTF-8）"
 chroot "$ROOT" sed -i 's/^# *zh_CN.UTF-8/zh_CN.UTF-8/; s/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
 chroot "$ROOT" locale-gen

@@ -45,7 +45,7 @@ KDE / XFCE / lightdm 以及它们带来的 Xorg DDX 输入/视频驱动已从脚
 | 桌面 | Ubuntu 官方 GNOME | 与发行版一致，HiDPI/触摸默认体验最好 |
 | 内核 | **保留自编 7.2.12** | Ubuntu 官方内核没有 RM69380 面板驱动，换过去内屏只能退回 simpledrm/fbdev |
 | 分区 | 只重写 LINUX（p4） | EFI/BOOT/EWOKOS/RECOVERY 全不动；GRUB 的 `root=PARTUUID=12646726-…` 不变，菜单零改动 |
-| snapd | 不装 | `ubuntu-desktop-minimal` 里 snapd 只是 Recommends，用 `--no-install-recommends` 避开；浏览器等按需再补 |
+| snapd | 不装 | `ubuntu-desktop-minimal` 里 snapd 只是 Recommends，用 `--no-install-recommends` 避开；浏览器预置 Chromium（Debian 实 deb，见 §3） |
 
 ## 1. 构建方式
 
@@ -94,8 +94,9 @@ GRUB `Linux` 项（菜单第 1 项）从 BOOT 读 `Image` + dtb，`root=PARTUUID
   不影响开机。
 - **Wi-Fi**：新 rootfs 的 NetworkManager 没有预置连接（PSK 不在仓库里），首启需在
   GNOME 里连一次；Debian 那份 `home`/`M` 的明文 keyfile 在旧 rootfs 上，需要时从备份取。
-- **浏览器**：默认没装（Ubuntu 的 firefox 是 snap），先在 `loupe`/`papers`/`ptyxis` 上验证桌面，
-  再决定装 snap 还是 `epiphany-browser`。
+- **浏览器**：~~默认没装~~ **2026-12-15 起预置 Chromium**（10 阶段从 Debian trixie 取实 deb +
+  chromium-sandbox，临时源低优先级 pin、装完即撤；Ubuntu 的 chromium/firefox 是 snap 壳，
+  本构建不装 snapd）。20 阶段把 Chromium 设为 tw220 默认浏览器。
 - **电源/电池**：ADSP 固件问题与发行版无关，Ubuntu 下同样只有 0% 电池。
 - **Secure Boot**：内核仍是 MOK 签名的 7.2.12，rootfs 不参与签名校验。
 - **initramfs**：主启动项不带 initrd（ext4/nvme/xhci 均 builtin），Ubuntu 的

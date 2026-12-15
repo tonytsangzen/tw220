@@ -58,5 +58,21 @@ chroot "$ROOT" apt-get install -y --no-install-recommends "${DESKTOP_PKGS[@]}"
 say "apt install 补齐组件"
 chroot "$ROOT" apt-get install -y --no-install-recommends "${EXTRA_PKGS[@]}"
 
+say "浏览器：Chromium（Debian trixie 实 deb；Ubuntu 的 chromium 是 snap 壳，本构建不装 snapd）"
+# 临时加 Debian trixie 源（trusted=yes，同 ISO 源模式）+ 低优先级 pin：
+# 依赖优先用 Ubuntu 包，只有 chromium 本身与 Ubuntu 缺的库从 Debian 取。装完即撤源。
+cat > "$ROOT/etc/apt/sources.list.d/debian-trixie.list" <<'EOF'
+deb [trusted=yes] http://deb.debian.org/debian trixie main
+EOF
+cat > "$ROOT/etc/apt/preferences.d/debian-lowprio" <<'EOF'
+Package: *
+Pin: release o=Debian
+Pin-Priority: 100
+EOF
+chroot "$ROOT" apt-get update -qq
+chroot "$ROOT" bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get install -y --no-install-recommends chromium chromium-sandbox'
+rm -f "$ROOT/etc/apt/sources.list.d/debian-trixie.list" "$ROOT/etc/apt/preferences.d/debian-lowprio"
+chroot "$ROOT" apt-get update -qq
+
 say "结果"
-chroot "$ROOT" bash -c '. /etc/os-release; echo "$PRETTY_NAME"; dpkg -l | grep -c "^ii"; ls /usr/bin/gnome-shell /usr/sbin/gdm3 >/dev/null && echo "gnome-shell+gdm3 OK"; dpkg -l snapd 2>/dev/null | tail -1 || echo "snapd 未安装（预期）"'
+chroot "$ROOT" bash -c '. /etc/os-release; echo "$PRETTY_NAME"; dpkg -l | grep -c "^ii"; ls /usr/bin/gnome-shell /usr/sbin/gdm3 >/dev/null && echo "gnome-shell+gdm3 OK"; dpkg -l snapd 2>/dev/null | tail -1 || echo "snapd 未安装（预期）"; dpkg -l chromium 2>/dev/null | tail -1'
