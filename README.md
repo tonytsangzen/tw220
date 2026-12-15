@@ -236,8 +236,11 @@ GPT 镜像，产出 `tw220-disk-<版本>.img.xz` + sha256 + `MOK.der` + `FLASH-R
 **镜像边界（自包含 CI 拿不到的非公开输入）**：
 - 默认 **EL1**（无 EL2/KVM）：`tcblaunch.exe` 不入库；需要 EL2 时按 `deploy/README` §18
   在设备上部署引导链并换回主菜单
-- **EWOKOS / RECOVERY 为空占位分区**：原厂系统与离线恢复镜像不入库，可后续填充
-  （`recovery-build.sh`；菜单换回 `deploy/tw220-grub-menu.cfg`）
+- **EwokOS 启动已预置**：菜单含 Ewokos 项，EWOKOS 分区（ext3/8305）格式化就绪，
+  BOOT 已建 `/q8b/` 与 `/EFI/EWOKOS/` 目录——用户装入 EwokOS loader（BOOTAA64.EFI，
+  SB 开启时 MOK 签名）+ KERNEL.BIN/INITRAMFS.IMG + 系统文件系统即可启动（指引在各分区 README）
+- **RECOVERY 为空占位分区**：可后续 `recovery-build.sh` 填充离线恢复镜像
+  （菜单换回 `deploy/tw220-grub-menu.cfg` 的 Recovery 子菜单）
 - shim/MokManager 用 **Ubuntu shim-signed**（Canonical 签名）——本机兼容性**待实机验证**
   （文档记载厂商 shim 16.1 是验证过的；设备 SecureBoot=0/SetupMode=1 时未签名链也能起）
 - MOK 密钥每次构建临时生成：SB 开启时按 FLASH-README enroll 随附的 `MOK.der`
@@ -245,5 +248,5 @@ GPT 镜像，产出 `tw220-disk-<版本>.img.xz` + sha256 + `MOK.der` + `FLASH-R
   GDM 自动登录；**登录后请立即改密码**
 - 救援 initrd 为 WIFI=0 最小版（rescue shell 无 wifi 栈）
 
-CI 菜单变体在 `deploy/tw220-grub-menu-ci.cfg`（无 Ewokos/EL2/Recovery 项），
+CI 菜单变体在 `deploy/tw220-grub-menu-ci.cfg`（Ewokos 预置入口 + EL1 Linux，无 EL2/Recovery 项），
 改主菜单时同步。本地复现：在 arm64 构建机上按 workflow 的步骤顺序跑同一批脚本即可。

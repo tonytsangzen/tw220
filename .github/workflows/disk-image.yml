@@ -160,8 +160,11 @@ jobs:
               本镜像用 CI 临时 MOK 签名；shim 为 Ubuntu shim-signed（本机兼容性待实机验证；
               设备 SecureBoot=0/SetupMode=1 时未签名链也可直接启动）。
 
-          占位分区（与 disk-layout.conf 布局一致，UUID 沿用）：
-            - EWOKOS(p3) 空：原厂系统不入库；需要时从原厂备份铺回 + 换主菜单
+          占位与预置（布局与 disk-layout.conf 一致，UUID 沿用）：
+            - EwokOS 启动已预置：菜单 Ewokos 项 + EWOKOS 分区(ext3)格式化就绪 +
+              BOOT /q8b/ 与 /EFI/EWOKOS/ 目录。装入 EwokOS loader(BOOTAA64.EFI，
+              SB 开启时 MOK 签名) + KERNEL.BIN/INITRAMFS.IMG + 系统文件系统即可启动，
+              指引见 BOOT/EWOKOS 分区 README.txt
             - RECOVERY(p5) 空：在 arm64 构建机上跑 recovery-build.sh 填充离线恢复镜像
             - 默认 EL1（无 EL2/KVM）：tcblaunch.exe 为非公开输入；需要 EL2 时按
               deploy/README §18 在设备上部署 EL2 链并换回主菜单

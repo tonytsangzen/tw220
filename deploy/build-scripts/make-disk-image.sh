@@ -9,8 +9,9 @@
 #   SHIM_EFI / MM_EFI：shim 与 MokManager EFI（如 Ubuntu shim-signed 包解出的
 #             usr/lib/shim/shimaa64.efi.signed.latest 与 mmaa64.efi，均 Canonical 签名）
 #
-# 布局与 disk-layout.conf 一致（5 分区，UUID 沿用）；EWOKOS/RECOVERY 为空占位分区。
-# 菜单用 deploy/tw220-grub-menu-ci.cfg（EL1 默认，无 Ewokos/EL2/Recovery）。
+# 布局与 disk-layout.conf 一致（5 分区，UUID 沿用）。EwokOS 启动已预置：菜单 Ewokos 项 +
+# BOOT /q8b/ 与 /EFI/EWOKOS/ 目录 + EWOKOS 分区格式化就绪，用户装入 EwokOS loader/内核/
+# 系统文件系统即可启动。RECOVERY 为空占位。菜单用 deploy/tw220-grub-menu-ci.cfg（EL1 默认）。
 # LINUX 分区额外铺：仓库 firmware/（Ntmer 原厂固件等，linux-firmware 包没有的）
 # + tw220-gpu.service（msm KMS 接管内屏）。
 #
@@ -55,6 +56,7 @@ say "loop 设备: $LOOP"
 cleanup() {
   for p in esp boot linux; do umount "$MNT/$p" 2>/dev/null || true; done
   umount /mnt/tw220-image-rec 2>/dev/null || true
+  umount /mnt/tw220-image-ewok 2>/dev/null || true
   losetup -d "$LOOP" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -114,9 +116,9 @@ cp "$MM_EFI"   "$E/mmaa64.efi"   # shim 验签失败时到 ESP 根找 MokManager
 cp "$MENU"     "$E/grub.cfg"
 "$TC/bin/grub-editenv" "$E/grubenv" create
 
-say "铺 BOOT（内核/initrd/dtb + 哈希清单）"
+say "铺 BOOT（内核/initrd/dtb + 哈希清单 + EwokOS 预置目录）"
 B="$MNT/boot"
-mkdir -p "$B/linux"
+mkdir -p "$B/linux" "$B/q8b" "$B/EFI/EWOKOS"
 cp "$BASE/deploy/out/Image"      "$B/linux/Image"
 cp "$BASE/deploy/out/initrd.img" "$B/linux/initrd.img"
 cp "$BASE/kernel/out/dtb-qcom/sc8280xp-ntmer-tw220.dtb" "$B/linux/sc8280xp-ntmer-tw220.dtb"
@@ -125,7 +127,23 @@ cat > "$B/README.txt" <<'EOF'
 TW220 BOOT 分区（FAT32，卷 ID B007-2026）
 /linux/{Image,initrd.img,sc8280xp-ntmer-tw220.dtb}：EL1 内核 + 救援 initrd + dtb
 Image 已用随镜像发布的 MOK 签名（MOK.der 在 ESP /EFI/tw220/）。
-EwokOS 引导件（/q8b/ + /EFI/EWOKOS/）不在 CI 镜像里：需要时从原厂备份铺回。
+
+EwokOS 启动已预置（GRUB 菜单 Ewokos 项 + 本分区目录），装入以下文件即可启动：
+  /EFI/EWOKOS/BOOTAA64.EFI   EwokOS UEFI loader（EwokOS 项目 machines/q8b/efi 构建，
+                             Secure Boot 开启时需 MOK 签名：sbsign --key MOK.key --cert MOK.crt）
+  /q8b/KERNEL.BIN            EwokOS 内核 payload
+  /q8b/INITRAMFS.IMG         EwokOS initramfs payload
+loader 只在自己被加载的卷（本分区）按 \q8b\ → \ → \EFI\BOOT\ 找 payload，勿放 ESP。
+EwokOS 系统文件系统装到 EWOKOS 分区（p3，ext3，见该分区 README）。
+EOF
+cat > "$B/q8b/README.txt" <<'EOF'
+放 EwokOS payload：KERNEL.BIN、INITRAMFS.IMG（EwokOS 项目构建产物）。
+loader（/EFI/EWOKOS/BOOTAA64.EFI）按 \q8b\ 首选路径找这两个文件。
+EOF
+cat > "$B/EFI/EWOKOS/README.txt" <<'EOF'
+放 EwokOS UEFI loader：BOOTAA64.EFI（EwokOS 项目 machines/q8b/efi 构建）。
+Secure Boot 开启时需 MOK 签名（sbsign），否则固件拒绝加载。
+GRUB 菜单 Ewokos 项 chainload 本文件。
 EOF
 
 say "铺 LINUX（rootfs + 固件 + tw220-gpu.service）"
@@ -142,6 +160,16 @@ mkdir -p "$L/etc/systemd/system/graphical.target.wants"
 ln -sf /etc/systemd/system/tw220-gpu.service \
        "$L/etc/systemd/system/graphical.target.wants/tw220-gpu.service"
 # 救援 initrd 无 wifi（WIFI=0），rescue shell 里联网需手工 modprobe + wpa_supplicant
+
+say "EWOKOS 预置说明（分区已格式化 ext3，装系统文件系统即用）"
+mkdir -p /mnt/tw220-image-ewok
+mount "${LOOP}p3" /mnt/tw220-image-ewok
+cat > /mnt/tw220-image-ewok/README.txt <<'EOF'
+EWOKOS 系统分区（ext3，类型码 8305 = Linux root arm64，EwokOS sdfsd 按类型扫描挂 rootfs）。
+已格式化就绪：把 EwokOS 系统文件系统整树铺进本分区即可（保留 lost+found）。
+配合 BOOT 分区的 loader + payload（见 BOOT README.txt），GRUB 选 Ewokos 启动。
+EOF
+umount /mnt/tw220-image-ewok
 
 say "RECOVERY 占位说明"
 mkdir -p /mnt/tw220-image-rec
